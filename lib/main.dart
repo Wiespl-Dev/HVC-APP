@@ -1,0 +1,38 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import 'theme/app_theme.dart';
+import 'router.dart';
+import 'providers/auth_provider.dart';
+import 'providers/systems_provider.dart';
+import 'providers/requests_provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final auth = AuthProvider();
+  await auth.load();
+  runApp(WiesplApp(auth: auth, router: createRouter(auth)));
+}
+
+class WiesplApp extends StatelessWidget {
+  final AuthProvider auth;
+  final GoRouter router;
+  const WiesplApp({super.key, required this.auth, required this.router});
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: auth),
+        ChangeNotifierProvider(create: (_) => SystemsProvider()),
+        ChangeNotifierProvider(create: (_) => RequestsProvider()),
+      ],
+      child: MaterialApp.router(
+        title: 'WIESPL',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        routerConfig: router,
+      ),
+    );
+  }
+}

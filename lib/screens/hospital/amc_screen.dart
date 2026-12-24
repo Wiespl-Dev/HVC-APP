@@ -1,12 +1,18 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/systems_provider.dart';
 import '../../theme/app_theme.dart';
-import 'systems_screen.dart';
 
 class AmcScreen extends StatelessWidget {
   const AmcScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final systems = context.watch<SystemsProvider>().all;
+    final hospital =
+        context.watch<AuthProvider>().user?['hospital_name'] ?? '';
+
     return Scaffold(
       backgroundColor: AppColors.ground,
       appBar: AppBar(
@@ -26,13 +32,13 @@ class AmcScreen extends StatelessWidget {
         top: false,
         child: ListView.separated(
           padding: const EdgeInsets.all(16),
-          itemCount: demoSystems.length,
+          itemCount: systems.length,
           separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, i) {
-            final s = demoSystems[i];
+            final s = systems[i];
             // Demo contract data
             final daysLeft = 45 + (i * 30);
-            final visitsTotal = 4;
+            const visitsTotal = 4;
             final visitsDone = 1 + (i % 3);
             return Container(
               padding: const EdgeInsets.all(16),
@@ -80,20 +86,20 @@ class AmcScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '${s.isPlc ? 'PLC' : 'Non-PLC'} · City Hospital',
+                    '${s.isPlc ? 'PLC' : 'Non-PLC'} · $hospital',
                     style: const TextStyle(
                         fontSize: 13, color: AppColors.muted),
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  const Row(
                     children: [
-                      const Icon(Icons.event_outlined,
+                      Icon(Icons.event_outlined,
                           size: 18, color: AppColors.muted),
-                      const SizedBox(width: 6),
+                      SizedBox(width: 6),
                       Text(
                         'Contract valid till 31 Mar 2027',
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.muted),
+                        style:
+                            TextStyle(fontSize: 13, color: AppColors.muted),
                       ),
                     ],
                   ),

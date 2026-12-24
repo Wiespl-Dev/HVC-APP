@@ -24,7 +24,7 @@ class WiesplApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: auth),
-        ChangeNotifierProvider(create: (_) => SystemsProvider()),
+        ChangeNotifierProvider(create: (_) => SystemsProvider(auth)),
         ChangeNotifierProvider(create: (_) => RequestsProvider()),
       ],
       child: MaterialApp.router(

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/sign_out_button.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -36,20 +37,14 @@ class MoreScreen extends StatelessWidget {
             _menuTile(Icons.person_outline, 'Account', () {}),
             _menuTile(Icons.help_outline, 'FAQ', () {}),
             const SizedBox(height: 12),
-            _menuTile(
-              Icons.logout,
-              'Sign out',
-              () => context.go('/sign-in'),
-              color: const Color(0xFF991B1B),
-            ),
+            const LogoutButton(),
           ],
         ),
       ),
     );
   }
 
-  Widget _menuTile(IconData icon, String label, VoidCallback onTap,
-      {Color? color}) {
+  Widget _menuTile(IconData icon, String label, VoidCallback onTap) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -58,18 +53,16 @@ class MoreScreen extends StatelessWidget {
         border: Border.all(color: AppColors.line),
       ),
       child: ListTile(
-        leading: Icon(icon, color: color ?? AppColors.navy900, size: 22),
+        leading: Icon(icon, color: AppColors.navy900, size: 22),
         title: Text(
           label,
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 15,
-            color: color ?? AppColors.ink,
+            color: AppColors.ink,
             fontWeight: FontWeight.w500,
           ),
         ),
-        trailing: color == null
-            ? const Icon(Icons.chevron_right, color: AppColors.muted)
-            : null,
+        trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
         onTap: onTap,
       ),
     );

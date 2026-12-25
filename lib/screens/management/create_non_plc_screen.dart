@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import '../../theme/app_theme.dart';
+import 'package:provider/provider.dart';
 import '../../models/request_model.dart';
+import '../../providers/systems_provider.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/status_chip.dart';
-import '../hospital/systems_screen.dart';
 
 class CreateNonPlcScreen extends StatefulWidget {
   const CreateNonPlcScreen({super.key});
@@ -25,13 +26,13 @@ class _CreateNonPlcScreenState extends State<CreateNonPlcScreen> {
   }
 
   void _create() {
-    if (_systemId == null || _titleCtrl.text.trim().isEmpty) {
+    final sys = context.read<SystemsProvider>().byId(_systemId);
+    if (sys == null || _titleCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select a system and enter a title.')),
       );
       return;
     }
-    final sys = demoSystems.firstWhere((s) => s.id == _systemId);
     demoRequests.insert(
       0,
       ServiceRequest(
@@ -53,6 +54,8 @@ class _CreateNonPlcScreenState extends State<CreateNonPlcScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final systems = context.watch<SystemsProvider>().all;
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -79,10 +82,11 @@ class _CreateNonPlcScreenState extends State<CreateNonPlcScreen> {
             DropdownButtonFormField<String>(
               initialValue: _systemId,
               decoration: const InputDecoration(labelText: 'System'),
-              items: demoSystems
+              items: systems
                   .map((s) => DropdownMenuItem(
                         value: s.id,
-                        child: Text('${s.name} (${s.isPlc ? 'PLC' : 'Non-PLC'})'),
+                        child: Text(
+                            '${s.name} (${s.isPlc ? 'PLC' : 'Non-PLC'})'),
                       ))
                   .toList(),
               onChanged: (v) => setState(() => _systemId = v),

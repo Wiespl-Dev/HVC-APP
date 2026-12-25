@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import '../../theme/app_theme.dart';
+import 'package:provider/provider.dart';
 import '../../models/request_model.dart';
+import '../../models/system_model.dart';
+import '../../providers/systems_provider.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/status_chip.dart';
-import 'systems_screen.dart';
 
 class ReportProblemScreen extends StatefulWidget {
   final String? systemId;
@@ -40,6 +42,9 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
     super.dispose();
   }
 
+  SystemModel? _findSystem(SystemsProvider sp) =>
+      sp.byId(_systemId) ?? (sp.all.isEmpty ? null : sp.all.first);
+
   void _sendRequest() {
     if (_selectedError == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -47,10 +52,8 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
       );
       return;
     }
-    final sys = demoSystems.firstWhere(
-      (s) => s.id == _systemId,
-      orElse: () => demoSystems.first,
-    );
+    final sys = _findSystem(context.read<SystemsProvider>());
+    if (sys == null) return;
     demoRequests.insert(
       0,
       ServiceRequest(
@@ -72,10 +75,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sys = demoSystems.firstWhere(
-      (s) => s.id == _systemId,
-      orElse: () => demoSystems.first,
-    );
+    final sys = _findSystem(context.watch<SystemsProvider>());
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -112,7 +112,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                 border: Border.all(color: AppColors.line),
               ),
               child: Text(
-                sys.name,
+                sys?.name ?? 'No system available',
                 style: const TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w600),
               ),

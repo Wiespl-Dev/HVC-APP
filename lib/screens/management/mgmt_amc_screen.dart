@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import '../../providers/systems_provider.dart';
 import '../../theme/app_theme.dart';
-import '../hospital/systems_screen.dart';
 
 class MgmtAmcScreen extends StatelessWidget {
   const MgmtAmcScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final systems = context.watch<SystemsProvider>().all;
+
     return Scaffold(
       backgroundColor: AppColors.ground,
       appBar: AppBar(
@@ -26,10 +29,10 @@ class MgmtAmcScreen extends StatelessWidget {
         top: false,
         child: ListView.separated(
           padding: const EdgeInsets.all(16),
-          itemCount: demoSystems.length,
+          itemCount: systems.length,
           separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, i) {
-            final s = demoSystems[i];
+            final s = systems[i];
             final daysLeft = 45 + (i * 30);
             return Container(
               padding: const EdgeInsets.all(16),
@@ -89,8 +92,8 @@ class MgmtAmcScreen extends StatelessWidget {
                       SizedBox(width: 6),
                       Text(
                         'Next visit: 15 Jan 2027',
-                        style: TextStyle(
-                            fontSize: 13, color: AppColors.muted),
+                        style:
+                            TextStyle(fontSize: 13, color: AppColors.muted),
                       ),
                     ],
                   ),

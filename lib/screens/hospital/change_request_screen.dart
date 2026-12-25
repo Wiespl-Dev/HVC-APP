@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import '../../theme/app_theme.dart';
+import 'package:provider/provider.dart';
 import '../../models/general_request_model.dart';
+import '../../providers/systems_provider.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/status_chip.dart';
-import 'systems_screen.dart';
 
 class ChangeRequestScreen extends StatefulWidget {
   const ChangeRequestScreen({super.key});
@@ -26,13 +27,13 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   }
 
   void _submit() {
-    if (_systemId == null || _descCtrl.text.trim().isEmpty) {
+    final sys = context.read<SystemsProvider>().byId(_systemId);
+    if (sys == null || _descCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select a system and add a description.')),
       );
       return;
     }
-    final sys = demoSystems.firstWhere((s) => s.id == _systemId);
     demoGeneralRequests.insert(
       0,
       GeneralRequest(
@@ -53,6 +54,8 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final systems = context.watch<SystemsProvider>().all;
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -79,7 +82,7 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
             DropdownButtonFormField<String>(
               initialValue: _systemId,
               decoration: const InputDecoration(labelText: 'System'),
-              items: demoSystems
+              items: systems
                   .map((s) => DropdownMenuItem(
                         value: s.id,
                         child: Text(s.name),

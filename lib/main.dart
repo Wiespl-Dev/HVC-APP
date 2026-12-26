@@ -6,6 +6,7 @@ import 'router.dart';
 import 'providers/auth_provider.dart';
 import 'providers/systems_provider.dart';
 import 'providers/requests_provider.dart';
+import 'providers/hospital_requests_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +26,7 @@ class WiesplApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider(create: (_) => SystemsProvider(auth)),
+        ChangeNotifierProvider(create: (_) => HospitalRequestsProvider(auth)),
         ChangeNotifierProvider(create: (_) => RequestsProvider()),
       ],
       child: MaterialApp.router(

@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../models/fault_request_model.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/hospital_requests_provider.dart';
+import '../../providers/systems_provider.dart';
 import '../../theme/app_theme.dart';
-import '../../models/request_model.dart';
-import '../../models/general_request_model.dart';
-import '../../providers/requests_provider.dart';
 import '../../widgets/status_chip.dart';
 
 class RequestsScreen extends StatefulWidget {
@@ -18,31 +19,40 @@ class _RequestsScreenState extends State<RequestsScreen> {
   String _filter = 'All';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
+  }
+
+  Future<void> _load() async {
+    final systems = context.read<SystemsProvider>();
+    final requests = context.read<HospitalRequestsProvider>();
+    // SystemUser needs the systems list to filter the requests.
+    if (context.read<AuthProvider>().user?['type'] == 'SystemUser') {
+      await systems.loadSystems();
+    }
+    await requests.loadRequests();
+  }
+
+  bool _matches(FaultRequest r) => switch (_filter) {
+        'Open' => r.status == RequestStatus.open,
+        'Active' => r.status == RequestStatus.assigned ||
+            r.status == RequestStatus.accepted ||
+            r.status == RequestStatus.inProgress,
+        'Solved' => r.status == RequestStatus.solved,
+        _ => true,
+      };
+
+  @override
   Widget build(BuildContext context) {
-    final rp = context.watch<RequestsProvider>();
-    final services = rp.services;
-    final generals = rp.generals;
-
-    final filteredServices = services.where((r) {
-      switch (_filter) {
-        case 'Open':
-          return r.status == RequestStatus.open;
-        case 'Active':
-          return r.status == RequestStatus.assigned ||
-              r.status == RequestStatus.accepted ||
-              r.status == RequestStatus.inProgress;
-        case 'Solved':
-          return r.status == RequestStatus.solved;
-        default:
-          return true;
-      }
-    }).toList();
-
-    final filteredGenerals = _filter == 'All' || _filter == 'Open'
-        ? generals
-        : <GeneralRequest>[];
-
-    final list = <Object>[...filteredServices, ...filteredGenerals];
+    final requests = context.watch<HospitalRequestsProvider>();
+    final systems = context.watch<SystemsProvider>();
+    final isSystemUser =
+        context.watch<AuthProvider>().user?['type'] == 'SystemUser';
+    final list = requests.visibleFor(systems).where(_matches).toList();
+    final error = requests.error ?? (isSystemUser ? systems.error : null);
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -59,6 +69,13 @@ class _RequestsScreenState extends State<RequestsScreen> {
           ),
         ),
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push('/hospital/report'),
+        backgroundColor: AppColors.navy900,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('Report a problem'),
+      ),
       body: SafeArea(
         top: false,
         child: Column(
@@ -67,46 +84,115 @@ class _RequestsScreenState extends State<RequestsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(
                 children: [
-                  _filterChip('All'),
-                  const SizedBox(width: 8),
-                  _filterChip('Open'),
-                  const SizedBox(width: 8),
-                  _filterChip('Active'),
-                  const SizedBox(width: 8),
-                  _filterChip('Solved'),
+                  for (final label in ['All', 'Open', 'Active', 'Solved']) ...[
+                    _filterChip(label),
+                    const SizedBox(width: 8),
+                  ],
                 ],
               ),
             ),
             Expanded(
-              child: list.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'No requests in this filter',
-                        style: TextStyle(color: AppColors.muted),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) {
-                        final item = list[i];
-                        if (item is ServiceRequest) {
-                          return _RequestCard(
-                            request: item,
-                            onTap: () =>
-                                context.push('/hospital/request/${item.id}'),
-                          );
-                        }
-                        final g = item as GeneralRequest;
-                        return _GeneralCard(
-                          request: g,
-                          onTap: () => context
-                              .push('/hospital/general-request/${g.id}'),
-                        );
-                      },
-                    ),
+              child: RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  // Bottom space so the button does not hide the last card.
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  children: _content(requests, list, error),
+                ),
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content(HospitalRequestsProvider requests,
+      List<FaultRequest> list, String? error) {
+    if (requests.loading || (!requests.loaded && error == null)) {
+      return const [
+        SizedBox(height: 120),
+        Center(child: CircularProgressIndicator()),
+      ];
+    }
+    if (error != null) {
+      return [
+        const SizedBox(height: 120),
+        Text(error, textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        ElevatedButton(onPressed: _load, child: const Text('Retry')),
+      ];
+    }
+    if (list.isEmpty) {
+      return const [
+        SizedBox(height: 120),
+        Text(
+          'No requests in this filter',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted),
+        ),
+      ];
+    }
+    return [
+      for (final r in list) ...[
+        _card(r),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
+  Widget _card(FaultRequest r) {
+    return GestureDetector(
+      onTap: () => context.push('/hospital/request/${r.key}'),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '#${r.id}  ${r.dateText}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                StatusChip.fromStatus(r.status),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              r.title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${r.systemName} · ${r.isPlc ? 'PLC' : 'Non-PLC'}',
+              style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+            if (r.comment.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                r.comment,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              ),
+            ],
           ],
         ),
       ),
@@ -133,136 +219,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
             fontWeight: FontWeight.w600,
             color: selected ? Colors.white : AppColors.ink,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RequestCard extends StatelessWidget {
-  final ServiceRequest request;
-  final VoidCallback onTap;
-
-  const _RequestCard({required this.request, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final chip = StatusChip.fromStatus(request.status);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    request.id,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                chip,
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              request.title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${request.systemName} · ${request.isPlc ? 'PLC' : 'Non-PLC'}',
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-            if (request.description.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                request.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, color: AppColors.ink),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GeneralCard extends StatelessWidget {
-  final GeneralRequest request;
-  final VoidCallback onTap;
-
-  const _GeneralCard({required this.request, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    request.id,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                StatusChip.fromStatus(request.status),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${request.type} request',
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              request.systemName,
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              request.description,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: AppColors.ink),
-            ),
-          ],
         ),
       ),
     );

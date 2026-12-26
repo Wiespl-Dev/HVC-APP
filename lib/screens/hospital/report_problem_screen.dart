@@ -1,11 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../../models/request_model.dart';
-import '../../models/system_model.dart';
+import '../../models/fault_request_model.dart';
+import '../../providers/hospital_requests_provider.dart';
 import '../../providers/systems_provider.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/status_chip.dart';
 
 class ReportProblemScreen extends StatefulWidget {
   final String? systemId;
@@ -17,23 +16,21 @@ class ReportProblemScreen extends StatefulWidget {
 
 class _ReportProblemScreenState extends State<ReportProblemScreen> {
   final _detailsCtrl = TextEditingController();
-  String? _selectedError;
-  String? _systemId;
-
-  static const _errorOptions = [
-    'Temperature too high',
-    'Temperature too low',
-    'Humidity too high',
-    'Humidity too low',
-    'System not running',
-    'Fault light blinking',
-    'Other',
-  ];
+  List<ProblemOption>? _problems;
+  String? _problemsError;
+  int? _errorId;
+  String? _chosenSystemId;
+  bool _sending = false;
 
   @override
   void initState() {
     super.initState();
-    _systemId = widget.systemId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final systems = context.read<SystemsProvider>();
+      if (!systems.loaded) systems.loadSystems();
+      _loadProblems();
+    });
   }
 
   @override
@@ -42,165 +39,202 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
     super.dispose();
   }
 
-  SystemModel? _findSystem(SystemsProvider sp) =>
-      sp.byId(_systemId) ?? (sp.all.isEmpty ? null : sp.all.first);
-
-  void _sendRequest() {
-    if (_selectedError == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select what is wrong.')),
-      );
-      return;
+  Future<void> _loadProblems() async {
+    setState(() => _problemsError = null);
+    try {
+      final list =
+          await context.read<HospitalRequestsProvider>().fetchProblems();
+      if (mounted) setState(() => _problems = list);
+    } catch (e) {
+      if (mounted) setState(() => _problemsError = '$e');
     }
-    final sys = _findSystem(context.read<SystemsProvider>());
-    if (sys == null) return;
-    demoRequests.insert(
-      0,
-      ServiceRequest(
-        id: 'REQ-${1000 + demoRequests.length + 1}',
-        systemId: sys.id,
-        systemName: sys.name,
-        title: _selectedError!,
-        description: _detailsCtrl.text.trim(),
-        status: RequestStatus.open,
-        isPlc: sys.isPlc,
-        createdAt: DateTime.now(),
-      ),
+  }
+
+  void _show(ScaffoldMessengerState messenger, String text) {
+    messenger.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    final systems = context.read<SystemsProvider>();
+    final requests = context.read<HospitalRequestsProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    // Never pick a system for the user.
+    final system =
+        systems.byId(widget.systemId) ?? systems.byId(_chosenSystemId);
+    final errorId = _errorId;
+
+    if (system == null) return _show(messenger, 'Please choose the system.');
+    if (errorId == null) {
+      return _show(messenger, 'Please select what is wrong.');
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() => _sending = true);
+    final error = await requests.sendReport(
+      system: system,
+      errorId: errorId,
+      comment: _detailsCtrl.text.trim(),
     );
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Request sent to WIESPL service desk.')),
-    );
-    context.go('/hospital/requests');
+    if (!mounted) return;
+    setState(() => _sending = false);
+
+    if (error != null) return _show(messenger, error);
+    _show(messenger, 'Request sent to WIESPL');
+    requests.loadRequests();
+    router.go('/hospital/requests');
   }
 
   @override
   Widget build(BuildContext context) {
-    final sys = _findSystem(context.watch<SystemsProvider>());
+    final systems = context.watch<SystemsProvider>();
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
+    return PopScope(
+      canPop: !_sending,
+      child: Scaffold(
         backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.close, color: AppColors.ink),
-          onPressed: () => context.pop(),
-        ),
-        title: const Text(
-          'Report a problem',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.close, color: AppColors.ink),
+            onPressed: _sending ? null : () => context.pop(),
+          ),
+          title: const Text(
+            'Report a problem',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
           ),
         ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            // System pre-filled
-            const Text('System',
-                style: TextStyle(fontSize: 13, color: AppColors.muted)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              decoration: BoxDecoration(
-                color: AppColors.ground,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.line),
+        body: SafeArea(
+          top: false,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _label('System'),
+              _systemField(systems),
+              const SizedBox(height: 20),
+              _label('What\'s wrong?'),
+              ..._problemList(),
+              const SizedBox(height: 20),
+              _label('Details'),
+              TextField(
+                controller: _detailsCtrl,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText: 'Add any extra info (optional)',
+                ),
               ),
-              child: Text(
-                sys?.name ?? 'No system available',
-                style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Error list
-            const Text('What\'s wrong?',
-                style: TextStyle(fontSize: 13, color: AppColors.muted)),
-            const SizedBox(height: 8),
-            ..._errorOptions.map(_errorTile),
-            const SizedBox(height: 20),
-
-            // Details
-            const Text('Details',
-                style: TextStyle(fontSize: 13, color: AppColors.muted)),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _detailsCtrl,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                hintText: 'Add any extra info (optional)',
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Photos
-            const Text('Photos (optional)',
-                style: TextStyle(fontSize: 13, color: AppColors.muted)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(child: _photoSlot()),
-                const SizedBox(width: 8),
-                Expanded(child: _photoSlot()),
-                const SizedBox(width: 8),
-                Expanded(child: _addPhotoSlot()),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // What happens next
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.ground,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'What happens next',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.ground,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'What happens next',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'WIESPL service desk picks a technician and assigns your request. You will get an alert on every status change.',
-                    style: TextStyle(fontSize: 13, color: AppColors.muted),
-                  ),
-                ],
+                    SizedBox(height: 6),
+                    Text(
+                      'WIESPL service desk picks a technician and assigns '
+                      'your request. You will get an alert on every status '
+                      'change.',
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 24),
-
-            // Send request
-            ElevatedButton(
-              onPressed: _sendRequest,
-              child: const Text('Send request'),
-            ),
-          ],
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: _sending ? null : _send,
+                child: Text(_sending ? 'Sending...' : 'Send request'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _errorTile(String label) {
-    final selected = _selectedError == label;
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(text,
+            style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+      );
+
+  Widget _retry(String message, VoidCallback onRetry) => Column(
+        children: [
+          Text(message, textAlign: TextAlign.center),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      );
+
+  Widget _systemField(SystemsProvider systems) {
+    final fixed = systems.byId(widget.systemId);
+    if (fixed != null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.ground,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Text(
+          fixed.name,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+    if (systems.loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (systems.error != null) {
+      return _retry(systems.error!, systems.loadSystems);
+    }
+    return DropdownButtonFormField<String>(
+      initialValue: _chosenSystemId,
+      decoration: const InputDecoration(hintText: 'Choose the system'),
+      items: systems.all
+          .map((s) => DropdownMenuItem(value: s.id, child: Text(s.name)))
+          .toList(),
+      onChanged: (v) => setState(() => _chosenSystemId = v),
+    );
+  }
+
+  List<Widget> _problemList() {
+    if (_problemsError != null) {
+      return [_retry(_problemsError!, _loadProblems)];
+    }
+    final problems = _problems;
+    if (problems == null) {
+      return const [Center(child: CircularProgressIndicator())];
+    }
+    if (problems.isEmpty) return const [Text('No problem types found.')];
+    return problems.map(_errorTile).toList();
+  }
+
+  Widget _errorTile(ProblemOption problem) {
+    final selected = _errorId == problem.id;
     return GestureDetector(
-      onTap: () => setState(() => _selectedError = label),
+      onTap: () => setState(() => _errorId = problem.id),
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: selected ? AppColors.navy900 : Colors.white,
           borderRadius: BorderRadius.circular(10),
@@ -220,7 +254,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                label,
+                problem.name,
                 style: TextStyle(
                   fontSize: 15,
                   color: selected ? Colors.white : AppColors.ink,
@@ -230,36 +264,6 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _photoSlot() {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.ground,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.line),
-        ),
-      ),
-    );
-  }
-
-  Widget _addPhotoSlot() {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: AppColors.line,
-            width: 1.5,
-          ),
-        ),
-        child: const Icon(Icons.add, color: AppColors.ink),
       ),
     );
   }

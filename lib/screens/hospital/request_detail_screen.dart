@@ -70,7 +70,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
   Widget _details(FaultRequest r) {
     final solved = r.status == RequestStatus.solved;
-    final working = r.status == RequestStatus.inProgress || solved;
+    final onHold = r.status == RequestStatus.onHold;
+    final working = r.status == RequestStatus.inProgress || onHold || solved;
     final assigned = working ||
         r.status == RequestStatus.assigned ||
         r.status == RequestStatus.accepted;
@@ -130,7 +131,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 ? 'Technician: ${r.technicianName}'
                 : 'No technician name yet',
           ),
-          _step('In progress', working, 'Technician is working'),
+          _step('In progress', working,
+              onHold ? 'Work is on hold' : 'Technician is working'),
           _step('Solved', solved, 'Problem closed'),
         ]),
         const SizedBox(height: 16),

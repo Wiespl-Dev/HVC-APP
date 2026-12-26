@@ -40,7 +40,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
         'Open' => r.status == RequestStatus.open,
         'Active' => r.status == RequestStatus.assigned ||
             r.status == RequestStatus.accepted ||
-            r.status == RequestStatus.inProgress,
+            r.status == RequestStatus.inProgress ||
+            r.status == RequestStatus.onHold,
         'Solved' => r.status == RequestStatus.solved,
         _ => true,
       };

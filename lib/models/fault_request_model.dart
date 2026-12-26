@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import '../widgets/status_chip.dart';
 
 class ProblemOption {
@@ -36,14 +34,6 @@ class FaultRequest {
 
   factory FaultRequest.fromJson(Map<String, dynamic> json,
       {required bool isPlc}) {
-    // Temporary check: remove before commit.
-    final statusFields = json.entries
-        .where((e) => e.key.toLowerCase().contains('status'))
-        .map((e) => '${e.key}=${e.value}')
-        .join(', ');
-    debugPrint('Request ${json['id']}: $statusFields');
-    debugPrint('Fields: ${json.keys.join(', ')}');
-
     return FaultRequest(
       id: _text(json['id']),
       systemId: _text(json['system_id']),
@@ -51,7 +41,7 @@ class FaultRequest {
       title: _text(json['error']),
       comment: _text(json['comment']),
       technicianName: _text(json['technician_name']),
-      status: _status(json['fault_status']),
+      status: _status(json),
       isPlc: isPlc,
       createdAt: _date(_text(json['created_date'])),
     );
@@ -59,14 +49,22 @@ class FaultRequest {
 
   static String _text(Object? value) => value == null ? '' : '$value'.trim();
 
-  static RequestStatus _status(Object? value) => switch (value) {
-        'assigned' => RequestStatus.assigned,
-        'accepted' => RequestStatus.accepted,
-        'in_progress' => RequestStatus.inProgress,
-        'solved' => RequestStatus.solved,
-        'rejected' => RequestStatus.rejected,
-        _ => RequestStatus.open,
-      };
+  // The server's own fault_status is often missing, so use the numbers.
+  // progress: 1 open, 2 in progress, 3 completed, 4 halt
+  // accepted: 1 accepted, 2 rejected
+  static RequestStatus _status(Map<String, dynamic> json) {
+    int n(String key) => int.tryParse('${json[key]}') ?? 0;
+    final progress = n('progress_status');
+    final accepted = n('accepted_status');
+
+    if (progress == 3) return RequestStatus.solved;
+    if (progress == 4) return RequestStatus.onHold;
+    if (accepted == 2) return RequestStatus.rejected;
+    if (progress == 2) return RequestStatus.inProgress;
+    if (accepted == 1) return RequestStatus.accepted;
+    if (n('assigned_status') == 1) return RequestStatus.assigned;
+    return RequestStatus.open;
+  }
 
   // The server sends day-month-year: 26-12-2026 10:30:00
   static DateTime? _date(String value) {

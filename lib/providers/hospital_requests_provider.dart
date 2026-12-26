@@ -203,7 +203,7 @@ class HospitalRequestsProvider extends ChangeNotifier {
       return 'Connection problem. '
           'Check the Requests page before you send again.';
     } catch (_) {
-      return failed;
+      return unsure; // the server may have saved it before the bad reply
     }
   }
 

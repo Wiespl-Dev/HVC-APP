@@ -208,6 +208,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
     }
     return DropdownButtonFormField<String>(
       initialValue: _chosenSystemId,
+      isExpanded: true,
       decoration: const InputDecoration(hintText: 'Choose the system'),
       items: systems.all
           .map((s) => DropdownMenuItem(value: s.id, child: Text(s.name)))

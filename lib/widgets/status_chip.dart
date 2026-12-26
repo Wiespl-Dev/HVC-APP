@@ -5,6 +5,7 @@ enum RequestStatus {
   assigned,
   accepted,
   inProgress,
+  onHold,
   solved,
   rejected,
   pending,
@@ -48,6 +49,12 @@ class StatusChip extends StatelessWidget {
           label: 'In progress',
           color: Color(0xFF6B21A8),
           bg: Color(0xFFF3E8FF),
+        );
+      case RequestStatus.onHold:
+        return const StatusChip(
+          label: 'On hold',
+          color: Color(0xFF475569),
+          bg: Color(0xFFE2E8F0),
         );
       case RequestStatus.solved:
         return const StatusChip(

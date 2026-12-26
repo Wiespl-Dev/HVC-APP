@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../models/fault_request_model.dart';
+import '../../providers/hospital_requests_provider.dart';
+import '../../providers/systems_provider.dart';
 import '../../theme/app_theme.dart';
-import '../../models/request_model.dart';
 import '../../widgets/status_chip.dart';
 
 class RequestDetailScreen extends StatefulWidget {
@@ -13,20 +16,25 @@ class RequestDetailScreen extends StatefulWidget {
 }
 
 class _RequestDetailScreenState extends State<RequestDetailScreen> {
-  late ServiceRequest _request;
-
   @override
   void initState() {
     super.initState();
-    _request = demoRequests.firstWhere(
-      (r) => r.id == widget.requestId,
-      orElse: () => demoRequests.first,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final requests = context.read<HospitalRequestsProvider>();
+      final systems = context.read<SystemsProvider>();
+      if (!systems.loaded) await systems.loadSystems();
+      if (!requests.loaded) await requests.loadRequests();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final chip = StatusChip.fromStatus(_request.status);
+    final requests = context.watch<HospitalRequestsProvider>();
+    final matches = requests
+        .visibleFor(context.watch<SystemsProvider>())
+        .where((r) => r.key == widget.requestId);
+    final request = matches.isEmpty ? null : matches.first;
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -39,7 +47,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           onPressed: () => context.pop(),
         ),
         title: Text(
-          _request.id,
+          request == null ? 'Request' : 'Request #${request.id}',
           style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -49,112 +57,107 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
+        child: request != null
+            ? _details(request)
+            : Center(
+                child: requests.loading || !requests.loaded
+                    ? const CircularProgressIndicator()
+                    : const Text('Request not found'),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('Status',
-                          style: TextStyle(
-                              fontSize: 13, color: AppColors.muted)),
-                      const Spacer(),
-                      chip,
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _request.title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${_request.systemName} · ${_request.isPlc ? 'PLC' : 'Non-PLC'}',
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.muted),
-                  ),
-                  if (_request.description.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _request.description,
-                      style: const TextStyle(
-                          fontSize: 15, color: AppColors.ink),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Timeline
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Progress',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _timelineStep('Reported', true, 'Client reported the problem'),
-                  _timelineStep(
-                    'Assigned',
-                    _request.technicianName != null,
-                    _request.technicianName != null
-                        ? 'Assigned to ${_request.technicianName}'
-                        : 'Waiting for a technician',
-                  ),
-                  _timelineStep(
-                    'In progress',
-                    _request.status == RequestStatus.inProgress ||
-                        _request.status == RequestStatus.solved,
-                    'Technician is working',
-                  ),
-                  _timelineStep(
-                    'Solved',
-                    _request.status == RequestStatus.solved,
-                    'Closed with a report',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Send another request button
-            ElevatedButton(
-              onPressed: () => context.push('/hospital/report/${_request.systemId}'),
-              child: const Text('Report another problem'),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _timelineStep(String title, bool done, String subtitle) {
+  Widget _details(FaultRequest r) {
+    final solved = r.status == RequestStatus.solved;
+    final onHold = r.status == RequestStatus.onHold;
+    final working = r.status == RequestStatus.inProgress || onHold || solved;
+    final assigned = working ||
+        r.status == RequestStatus.assigned ||
+        r.status == RequestStatus.accepted;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _box([
+          Row(
+            children: [
+              const Text('Status',
+                  style: TextStyle(fontSize: 13, color: AppColors.muted)),
+              const Spacer(),
+              StatusChip.fromStatus(r.status),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            r.title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${r.systemName} · ${r.isPlc ? 'PLC' : 'Non-PLC'}',
+            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+          ),
+          Text(
+            r.dateText,
+            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+          ),
+          if (r.comment.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(r.comment,
+                style: const TextStyle(fontSize: 15, color: AppColors.ink)),
+          ],
+        ]),
+        const SizedBox(height: 16),
+        _box([
+          const Text(
+            'Progress',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _step('Reported', true, 'Problem reported'),
+          _step(
+            'Assigned',
+            assigned,
+            r.technicianName.isNotEmpty
+                ? 'Technician: ${r.technicianName}'
+                : 'No technician name yet',
+          ),
+          _step('In progress', working,
+              onHold ? 'Work is on hold' : 'Technician is working'),
+          _step('Solved', solved, 'Problem closed'),
+        ]),
+        const SizedBox(height: 16),
+        ElevatedButton(
+          onPressed: () => context.push('/hospital/report/${r.systemId}'),
+          child: const Text('Report another problem'),
+        ),
+      ],
+    );
+  }
+
+  Widget _box(List<Widget> children) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      );
+
+  Widget _step(String title, bool done, String subtitle) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -179,11 +182,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.muted),
-                ),
+                Text(subtitle,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.muted)),
               ],
             ),
           ),

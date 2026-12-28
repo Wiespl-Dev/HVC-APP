@@ -15,6 +15,8 @@ import 'screens/hospital/report_problem_screen.dart';
 import 'screens/hospital/amc_screen.dart';
 import 'screens/hospital/alerts_screen.dart';
 import 'screens/hospital/account_screen.dart';
+import 'screens/hospital/system_users_screen.dart';
+import 'screens/hospital/user_activity_screen.dart';
 
 // Technician
 import 'screens/technician/jobs_screen.dart';
@@ -57,8 +59,7 @@ class HospitalShell extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) =>
-      _shell(context, child, index, _tabs);
+  Widget build(BuildContext context) => _shell(context, child, index, _tabs);
 }
 
 class TechShell extends StatelessWidget {
@@ -74,8 +75,7 @@ class TechShell extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) =>
-      _shell(context, child, index, _tabs);
+  Widget build(BuildContext context) => _shell(context, child, index, _tabs);
 }
 
 class MgmtShell extends StatelessWidget {
@@ -92,8 +92,7 @@ class MgmtShell extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) =>
-      _shell(context, child, index, _tabs);
+  Widget build(BuildContext context) => _shell(context, child, index, _tabs);
 }
 
 Widget _shell(
@@ -117,127 +116,162 @@ Widget _shell(
 }
 
 GoRouter createRouter(AuthProvider auth) => GoRouter(
-  initialLocation: '/',
-  refreshListenable: auth,
-  redirect: (_, state) {
-    final path = state.uri.path;
-    if (path == '/' || path == '/forgot-password') return null;
-    if (!auth.isSignedIn) return path == '/sign-in' ? null : '/sign-in';
+      initialLocation: '/',
+      refreshListenable: auth,
+      redirect: (_, state) {
+        final path = state.uri.path;
+        if (path == '/' || path == '/forgot-password') return null;
+        if (!auth.isSignedIn) return path == '/sign-in' ? null : '/sign-in';
 
-    final home = auth.role == 'tech' ? '/tech/jobs' : '/hospital/systems';
-    return path.startsWith('/${auth.role}/') ? null : home;
-  },
-  routes: [
-    GoRoute(path: '/', builder: (_, _) => const SplashScreen()),
-    GoRoute(path: '/sign-in', builder: (_, _) => const SignInScreen()),
-    GoRoute(
-      path: '/forgot-password',
-      builder: (_, _) => const _Placeholder('Forgot password'),
-    ),
+        final home = auth.role == 'tech' ? '/tech/jobs' : '/hospital/systems';
+        return path.startsWith('/${auth.role}/') ? null : home;
+      },
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const SplashScreen()),
+        GoRoute(path: '/sign-in', builder: (_, _) => const SignInScreen()),
+        GoRoute(
+          path: '/forgot-password',
+          builder: (_, _) => const _Placeholder('Forgot password'),
+        ),
 
-    // HOSPITAL ROUTES
-    GoRoute(
-      path: '/hospital/change-request',
-      builder: (_, _) => const _Placeholder('Change request'),
-    ),
-    GoRoute(
-      path: '/hospital/systems',
-      builder: (_, _) => const HospitalShell(index: 0, child: SystemsScreen()),
-    ),
-    GoRoute(
-      path: '/hospital/requests',
-      builder: (_, _) =>
-          const HospitalShell(index: 1, child: RequestsScreen()),
-    ),
-    GoRoute(
-      path: '/hospital/amc',
-      builder: (_, _) => const HospitalShell(index: 2, child: AmcScreen()),
-    ),
-    GoRoute(
-      path: '/hospital/alerts',
-      builder: (_, _) => const HospitalShell(index: 3, child: AlertsScreen()),
-    ),
-    GoRoute(
-      path: '/hospital/account',
-      builder: (_, _) => const HospitalShell(index: 4, child: AccountScreen()),
-    ),
-    GoRoute(
-      path: '/hospital/system/:id',
-      builder: (_, state) =>
-          SystemDetailScreen(systemId: state.pathParameters['id']!),
-    ),
-    GoRoute(
-      path: '/hospital/system/:id/control',
-      builder: (_, state) =>
-          ControlPanelScreen(systemId: state.pathParameters['id']!),
-    ),
-    GoRoute(
-      path: '/hospital/report/:id',
-      builder: (_, state) =>
-          ReportProblemScreen(systemId: state.pathParameters['id']),
-    ),
-    GoRoute(
-      path: '/hospital/report',
-      builder: (_, _) => const ReportProblemScreen(),
-    ),
-    GoRoute(
-      path: '/hospital/request/:id',
-      builder: (_, state) =>
-          RequestDetailScreen(requestId: state.pathParameters['id']!),
-    ),
+        // HOSPITAL ROUTES
+        GoRoute(
+          path: '/hospital/change-request',
+          builder: (_, _) => const _Placeholder('Change request'),
+        ),
+        GoRoute(
+          path: '/hospital/systems',
+          builder: (_, _) =>
+              const HospitalShell(index: 0, child: SystemsScreen()),
+        ),
+        GoRoute(
+          path: '/hospital/requests',
+          builder: (_, _) =>
+              const HospitalShell(index: 1, child: RequestsScreen()),
+        ),
+        GoRoute(
+          path: '/hospital/amc',
+          builder: (_, _) => const HospitalShell(index: 2, child: AmcScreen()),
+        ),
+        GoRoute(
+          path: '/hospital/alerts',
+          builder: (_, _) =>
+              const HospitalShell(index: 3, child: AlertsScreen()),
+        ),
+        GoRoute(
+          path: '/hospital/account',
+          builder: (_, _) =>
+              const HospitalShell(index: 4, child: AccountScreen()),
+        ),
+        GoRoute(
+          path: '/hospital/users',
+          // SystemUser must not open the list, even by typing the address.
+          redirect: (_, _) =>
+              auth.user?['type'] == 'User' ? null : '/hospital/account',
+          builder: (_, _) => const SystemUsersScreen(),
+        ),
+        GoRoute(
+          path: '/hospital/users/:id/activity',
+          redirect: (_, _) =>
+              auth.user?['type'] == 'User' ? null : '/hospital/account',
+          builder: (_, state) {
+            final name = state.extra as String?;
+            return UserActivityScreen(
+              userId: state.pathParameters['id']!,
+              title: name == null ? 'Activity' : 'Activity: $name',
+            );
+          },
+        ),
+        GoRoute(
+          path: '/hospital/activity',
+          redirect: (_, _) => auth.user?['type'] == 'SystemUser'
+              ? null
+              : '/hospital/account',
+          builder: (_, _) => UserActivityScreen(
+            userId: '${auth.user?['id']}', // only their own id
+            title: 'My activity',
+          ),
+        ),
+        GoRoute(
+          path: '/hospital/system/:id',
+          builder: (_, state) =>
+              SystemDetailScreen(systemId: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/hospital/system/:id/control',
+          builder: (_, state) =>
+              ControlPanelScreen(systemId: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/hospital/report/:id',
+          builder: (_, state) =>
+              ReportProblemScreen(systemId: state.pathParameters['id']),
+        ),
+        GoRoute(
+          path: '/hospital/report',
+          builder: (_, _) => const ReportProblemScreen(),
+        ),
+        GoRoute(
+          path: '/hospital/request/:id',
+          builder: (_, state) =>
+              RequestDetailScreen(requestId: state.pathParameters['id']!),
+        ),
 
-    // TECHNICIAN ROUTES
-    GoRoute(
-      path: '/tech/jobs',
-      builder: (_, _) => const TechShell(index: 0, child: JobsScreen()),
-    ),
-    GoRoute(
-      path: '/tech/history',
-      builder: (_, _) => const TechShell(index: 1, child: HistoryScreen()),
-    ),
-    GoRoute(
-      path: '/tech/alerts',
-      builder: (_, _) => const TechShell(index: 2, child: TechAlertsScreen()),
-    ),
-    GoRoute(
-      path: '/tech/account',
-      builder: (_, _) => const TechShell(index: 3, child: TechAccountScreen()),
-    ),
-    GoRoute(
-      path: '/tech/job/:id',
-      builder: (_, state) => JobScreen(jobId: state.pathParameters['id']!),
-    ),
+        // TECHNICIAN ROUTES
+        GoRoute(
+          path: '/tech/jobs',
+          builder: (_, _) => const TechShell(index: 0, child: JobsScreen()),
+        ),
+        GoRoute(
+          path: '/tech/history',
+          builder: (_, _) => const TechShell(index: 1, child: HistoryScreen()),
+        ),
+        GoRoute(
+          path: '/tech/alerts',
+          builder: (_, _) =>
+              const TechShell(index: 2, child: TechAlertsScreen()),
+        ),
+        GoRoute(
+          path: '/tech/account',
+          builder: (_, _) =>
+              const TechShell(index: 3, child: TechAccountScreen()),
+        ),
+        GoRoute(
+          path: '/tech/job/:id',
+          builder: (_, state) => JobScreen(jobId: state.pathParameters['id']!),
+        ),
 
-    // MANAGEMENT ROUTES
-    GoRoute(
-      path: '/mgmt/dashboard',
-      builder: (_, _) => const MgmtShell(index: 0, child: DashboardScreen()),
-    ),
-    GoRoute(
-      path: '/mgmt/requests',
-      builder: (_, _) =>
-          const MgmtShell(index: 1, child: MgmtRequestsScreen()),
-    ),
-    GoRoute(
-      path: '/mgmt/team',
-      builder: (_, _) => const MgmtShell(index: 2, child: TeamScreen()),
-    ),
-    GoRoute(
-      path: '/mgmt/amc',
-      builder: (_, _) => const MgmtShell(index: 3, child: MgmtAmcScreen()),
-    ),
-    GoRoute(
-      path: '/mgmt/more',
-      builder: (_, _) => const MgmtShell(index: 4, child: MoreScreen()),
-    ),
-    GoRoute(
-      path: '/mgmt/request/:id',
-      builder: (_, state) =>
-          MgmtRequestDetailScreen(requestId: state.pathParameters['id']!),
-    ),
-    GoRoute(
-      path: '/mgmt/create-non-plc',
-      builder: (_, _) => const CreateNonPlcScreen(),
-    ),
-  ],
-);
+        // MANAGEMENT ROUTES
+        GoRoute(
+          path: '/mgmt/dashboard',
+          builder: (_, _) =>
+              const MgmtShell(index: 0, child: DashboardScreen()),
+        ),
+        GoRoute(
+          path: '/mgmt/requests',
+          builder: (_, _) =>
+              const MgmtShell(index: 1, child: MgmtRequestsScreen()),
+        ),
+        GoRoute(
+          path: '/mgmt/team',
+          builder: (_, _) => const MgmtShell(index: 2, child: TeamScreen()),
+        ),
+        GoRoute(
+          path: '/mgmt/amc',
+          builder: (_, _) => const MgmtShell(index: 3, child: MgmtAmcScreen()),
+        ),
+        GoRoute(
+          path: '/mgmt/more',
+          builder: (_, _) => const MgmtShell(index: 4, child: MoreScreen()),
+        ),
+        GoRoute(
+          path: '/mgmt/request/:id',
+          builder: (_, state) =>
+              MgmtRequestDetailScreen(requestId: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/mgmt/create-non-plc',
+          builder: (_, _) => const CreateNonPlcScreen(),
+        ),
+      ],
+    );

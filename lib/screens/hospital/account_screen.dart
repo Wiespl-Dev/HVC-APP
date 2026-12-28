@@ -35,7 +35,10 @@ class AccountScreen extends StatelessWidget {
           children: [
             ProfileCard(user: user),
             const SizedBox(height: 16),
-            _menuTile(Icons.group_outlined, 'System users and activity', () {}),
+            _menuTile(Icons.group_outlined, 'System users and activity', () {
+              // Only the main hospital login can see the list.
+              if (user?['type'] == 'User') context.push('/hospital/users');
+            }),
             _menuTile(
               Icons.edit_outlined,
               'Raise a change request',

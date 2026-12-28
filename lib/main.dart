@@ -10,6 +10,7 @@ import 'providers/hospital_requests_provider.dart';
 import 'providers/alerts_provider.dart';
 import 'providers/amc_provider.dart';
 import 'providers/system_users_provider.dart';
+import 'providers/user_activity_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,6 +34,7 @@ class WiesplApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AlertsProvider(auth)),
         ChangeNotifierProvider(create: (_) => AmcProvider(auth)),
         ChangeNotifierProvider(create: (_) => SystemUsersProvider(auth)),
+        ChangeNotifierProvider(create: (_) => UserActivityProvider(auth)),
         ChangeNotifierProvider(create: (_) => RequestsProvider()),
       ],
       child: MaterialApp.router(

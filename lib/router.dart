@@ -16,6 +16,7 @@ import 'screens/hospital/amc_screen.dart';
 import 'screens/hospital/alerts_screen.dart';
 import 'screens/hospital/account_screen.dart';
 import 'screens/hospital/system_users_screen.dart';
+import 'screens/hospital/user_activity_screen.dart';
 
 // Technician
 import 'screens/technician/jobs_screen.dart';
@@ -168,6 +169,28 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
           redirect: (_, _) =>
               auth.user?['type'] == 'User' ? null : '/hospital/account',
           builder: (_, _) => const SystemUsersScreen(),
+        ),
+        GoRoute(
+          path: '/hospital/users/:id/activity',
+          redirect: (_, _) =>
+              auth.user?['type'] == 'User' ? null : '/hospital/account',
+          builder: (_, state) {
+            final name = state.extra as String?;
+            return UserActivityScreen(
+              userId: state.pathParameters['id']!,
+              title: name == null ? 'Activity' : 'Activity: $name',
+            );
+          },
+        ),
+        GoRoute(
+          path: '/hospital/activity',
+          redirect: (_, _) => auth.user?['type'] == 'SystemUser'
+              ? null
+              : '/hospital/account',
+          builder: (_, _) => UserActivityScreen(
+            userId: '${auth.user?['id']}', // only their own id
+            title: 'My activity',
+          ),
         ),
         GoRoute(
           path: '/hospital/system/:id',

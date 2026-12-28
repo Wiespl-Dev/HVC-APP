@@ -98,6 +98,8 @@ class _SystemUsersScreenState extends State<SystemUsersScreen> {
   }
 
   Widget _card(SystemUserModel user) {
+    final name = user.name.isEmpty ? 'Name not available' : user.name;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -112,7 +114,7 @@ class _SystemUsersScreenState extends State<SystemUsersScreen> {
             children: [
               Expanded(
                 child: Text(
-                  user.name.isEmpty ? 'Name not available' : user.name,
+                  name,
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -137,6 +139,14 @@ class _SystemUsersScreenState extends State<SystemUsersScreen> {
           if (user.designation.isNotEmpty) _line(user.designation),
           if (user.email.isNotEmpty) _line(user.email),
           if (user.mobile.isNotEmpty) _line(user.mobile),
+          if (user.id.isNotEmpty)
+            TextButton(
+              onPressed: () => context.push(
+                '/hospital/users/${user.id}/activity',
+                extra: name,
+              ),
+              child: const Text('See activity >'),
+            ),
         ],
       ),
     );

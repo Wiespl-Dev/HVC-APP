@@ -1,4 +1,5 @@
 class SystemUserModel {
+  final String id;
   final String name;
   final String email;
   final String mobile;
@@ -6,6 +7,7 @@ class SystemUserModel {
   final bool? isActive;
 
   const SystemUserModel({
+    required this.id,
     required this.name,
     required this.email,
     required this.mobile,
@@ -15,6 +17,7 @@ class SystemUserModel {
 
   factory SystemUserModel.fromJson(Map<String, dynamic> json) {
     return SystemUserModel(
+      id: _text(json['id']),
       name: _text(json['full_name']),
       email: _text(json['email']),
       mobile: _text(json['mobile']),

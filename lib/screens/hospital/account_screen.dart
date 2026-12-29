@@ -12,7 +12,6 @@ class AccountScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user;
-    final isSystemUser = user?['type'] == 'SystemUser';
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -36,12 +35,11 @@ class AccountScreen extends StatelessWidget {
           children: [
             ProfileCard(user: user),
             const SizedBox(height: 16),
-            if (isSystemUser)
-              _menuTile(Icons.history, 'My activity',
-                  () => context.push('/hospital/activity'))
-            else
+            if (user?['type'] == 'User')
               _menuTile(Icons.group_outlined, 'System users and activity',
                   () => context.push('/hospital/users')),
+            _menuTile(Icons.history, 'My activity',
+                () => context.push('/hospital/activity')),
             _menuTile(
               Icons.edit_outlined,
               'Raise a change request',

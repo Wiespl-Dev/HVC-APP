@@ -17,6 +17,7 @@ import 'screens/hospital/alerts_screen.dart';
 import 'screens/hospital/account_screen.dart';
 import 'screens/hospital/system_users_screen.dart';
 import 'screens/hospital/user_activity_screen.dart';
+import 'screens/hospital/change_request_screen.dart';
 
 // Technician
 import 'screens/technician/jobs_screen.dart';
@@ -137,7 +138,7 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
         // HOSPITAL ROUTES
         GoRoute(
           path: '/hospital/change-request',
-          builder: (_, _) => const _Placeholder('Change request'),
+          builder: (_, _) => const ChangeRequestScreen(),
         ),
         GoRoute(
           path: '/hospital/systems',
@@ -184,9 +185,6 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/hospital/activity',
-          redirect: (_, _) => auth.user?['type'] == 'SystemUser'
-              ? null
-              : '/hospital/account',
           builder: (_, _) => UserActivityScreen(
             userId: '${auth.user?['id']}', // only their own id
             title: 'My activity',

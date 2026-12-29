@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../models/fault_request_model.dart';
 import '../../providers/tech_history_provider.dart';
@@ -121,49 +122,52 @@ class _HistoryScreenState extends State<HistoryScreen> {
       job.isPlc ? 'PLC' : 'Non-PLC',
     ].join(' · ');
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '#${job.id}  ${job.dateText}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w600,
+    return GestureDetector(
+      onTap: () => context.push('/tech/job/${job.key}'),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '#${job.id}  ${job.dateText}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              StatusChip.fromStatus(job.status),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            job.title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
+                StatusChip.fromStatus(job.status),
+              ],
             ),
-          ),
-          if (job.siteName.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              job.title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            if (job.siteName.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(job.siteName,
+                  style: const TextStyle(fontSize: 14, color: AppColors.ink)),
+            ],
             const SizedBox(height: 4),
-            Text(job.siteName,
-                style: const TextStyle(fontSize: 14, color: AppColors.ink)),
+            Text(system,
+                style: const TextStyle(fontSize: 13, color: AppColors.muted)),
           ],
-          const SizedBox(height: 4),
-          Text(system,
-              style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-        ],
+        ),
       ),
     );
   }

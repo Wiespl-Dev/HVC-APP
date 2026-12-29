@@ -10,6 +10,7 @@ class FaultRequest {
   final String id;
   final String systemId;
   final String systemName;
+  final String siteName;
   final String title;
   final String comment;
   final String technicianName;
@@ -21,6 +22,7 @@ class FaultRequest {
     required this.id,
     required this.systemId,
     required this.systemName,
+    this.siteName = '',
     required this.title,
     required this.comment,
     required this.technicianName,
@@ -38,12 +40,15 @@ class FaultRequest {
       id: _text(json['id']),
       systemId: _text(json['system_id']),
       systemName: _text(json['system_name']),
+      siteName: _text(json['site_name']),
       title: _text(json['error']),
       comment: _text(json['comment']),
       technicianName: _text(json['technician_name']),
       status: _status(json),
       isPlc: isPlc,
-      createdAt: _date(_text(json['created_date'])),
+      // The technician API sends created_at instead of created_date.
+      createdAt: _date(_text(json['created_date'])) ??
+          DateTime.tryParse(_text(json['created_at']))?.toLocal(),
     );
   }
 

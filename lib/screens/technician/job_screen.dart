@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../models/fault_request_model.dart';
+import '../../models/job_detail_model.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/tech_history_provider.dart';
+import '../../providers/tech_jobs_provider.dart';
+import '../../services/job_detail_service.dart';
 import '../../theme/app_theme.dart';
-import '../../models/request_model.dart';
-import '../../providers/requests_provider.dart';
+import '../../widgets/job_checklist.dart';
 import '../../widgets/status_chip.dart';
 
+/// Read only. Accept, start and solve come later with POST.
 class JobScreen extends StatefulWidget {
   final String jobId;
   const JobScreen({super.key, required this.jobId});
@@ -15,48 +21,67 @@ class JobScreen extends StatefulWidget {
 }
 
 class _JobScreenState extends State<JobScreen> {
-  late ServiceRequest _job;
-  bool _helperAssigned = false;
-  final Set<String> _checked = {};
-  final _commentCtrl = TextEditingController();
-
-  static const _checklist = [
-    'Check power supply',
-    'Inspect sensor wiring',
-    'Clean filters',
-    'Verify temp/RH readings',
-    'Test alarm',
-  ];
+  FaultRequest? _job;
+  JobDetail? _detail;
+  String? _error;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _job = demoRequests.firstWhere(
-      (r) => r.id == widget.jobId,
-      orElse: () => demoRequests.first,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
-  @override
-  void dispose() {
-    _commentCtrl.dispose();
-    super.dispose();
+  /// Looks only in the technician's own Jobs and History lists.
+  FaultRequest? _find(TechJobsProvider jobs, TechHistoryProvider history) {
+    final active = jobs.byKey(widget.jobId);
+    if (active != null) return active;
+    for (final job in history.all) {
+      if (job.key == widget.jobId) return job;
+    }
+    return null;
   }
 
-  void _updateStatus(RequestStatus newStatus) {
-    context.read<RequestsProvider>().updateServiceStatus(_job.id, newStatus);
+  Future<void> _load({bool refresh = false}) async {
+    final jobs = context.read<TechJobsProvider>();
+    final history = context.read<TechHistoryProvider>();
+    final auth = context.read<AuthProvider>();
     setState(() {
-      _job = _job.copyWith(status: newStatus);
+      _loading = true;
+      _error = null;
+    });
+
+    if (refresh || _find(jobs, history) == null) await jobs.loadJobs();
+    if (refresh || _find(jobs, history) == null) await history.loadHistory();
+    if (!mounted) return;
+
+    final job = _find(jobs, history);
+    if (job == null) {
+      setState(() {
+        _job = null;
+        _detail = null;
+        _error = jobs.error ?? history.error;
+        _loading = false;
+      });
+      return;
+    }
+
+    setState(() => _job = job);
+    final result = await fetchJobDetail(auth, job);
+    if (!mounted) return;
+    setState(() {
+      if (result.notFound) _job = null;
+      _detail = result.detail;
+      _error = result.error;
+      _loading = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final chip = StatusChip.fromStatus(_job.status);
-    final canAccept = _job.status == RequestStatus.assigned;
-    final canReject = _job.status == RequestStatus.assigned;
-    final canStart = _job.status == RequestStatus.accepted;
-    final canSolve = _job.status == RequestStatus.inProgress;
+    final job = _job;
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -66,10 +91,11 @@ class _JobScreenState extends State<JobScreen> {
         scrolledUnderElevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppColors.ink),
-          onPressed: () => context.pop(),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/tech/jobs'),
         ),
         title: Text(
-          _job.id,
+          job == null ? 'Job' : '#${job.id}',
           style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -79,236 +105,189 @@ class _JobScreenState extends State<JobScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: RefreshIndicator(
+          onRefresh: () => _load(refresh: true),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: job != null ? _details(job) : _missing(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _missing() {
+    if (_loading) {
+      return const [
+        SizedBox(height: 120),
+        Center(child: CircularProgressIndicator()),
+      ];
+    }
+    return [
+      const SizedBox(height: 120),
+      Text(_error ?? 'Job not found', textAlign: TextAlign.center),
+      if (_error != null)
+        TextButton(onPressed: _load, child: const Text('Retry')),
+    ];
+  }
+
+  List<Widget> _details(FaultRequest job) {
+    final detail = _detail;
+    final system = [
+      if (job.systemName.isNotEmpty) job.systemName,
+      job.isPlc ? 'PLC' : 'Non-PLC',
+    ].join(' · ');
+
+    return [
+      _box([
+        Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            const Text('Status',
+                style: TextStyle(fontSize: 13, color: AppColors.muted)),
+            const Spacer(),
+            StatusChip.fromStatus(job.status),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          job.title,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _row('Hospital', job.siteName),
+        _row('System', system),
+        _row('Reported', job.dateText),
+        if (job.comment.isNotEmpty) ..._note('Comment', job.comment),
+        if (detail != null && detail.technicianComment.isNotEmpty)
+          ..._note('Technician comment', detail.technicianComment),
+      ]),
+      if (_loading) ...[
+        const SizedBox(height: 24),
+        const Center(child: CircularProgressIndicator()),
+      ],
+      if (_error != null) ...[
+        const SizedBox(height: 16),
+        Text(_error!, textAlign: TextAlign.center),
+        TextButton(onPressed: _load, child: const Text('Retry')),
+      ],
+      if (detail != null && detail.photos.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        _box([
+          const Text(
+            'Photos',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: detail.photos.map(_thumbnail).toList(),
+          ),
+        ]),
+      ],
+      if (detail != null)
+        JobChecklist(
+          key: ObjectKey(detail), // loads again after a refresh
+          faultTypeId: detail.faultTypeId,
+          doneIds: detail.doneIds,
+        ),
+    ];
+  }
+
+  Widget _photo(String url, BoxFit fit) => Image.network(
+        Uri.parse('https://system.server.wiespl.com/')
+            .resolve(url)
+            .toString(),
+        fit: fit,
+        errorBuilder: (_, _, _) => const Center(
+          child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
+        ),
+      );
+
+  Widget _thumbnail(String url) => GestureDetector(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (dialog) => Dialog.fullscreen(
+            backgroundColor: Colors.black,
+            child: SafeArea(
+              child: Stack(
                 children: [
-                  Row(
-                    children: [
-                      const Text('Status',
-                          style: TextStyle(
-                              fontSize: 13, color: AppColors.muted)),
-                      const Spacer(),
-                      chip,
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _job.title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
+                  Positioned.fill(
+                    child: InteractiveViewer(
+                      child: _photo(url, BoxFit.contain),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${_job.systemName} · ${_job.isPlc ? 'PLC' : 'Non-PLC'}',
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.muted),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.pop(dialog),
                   ),
-                  if (_job.description.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _job.description,
-                      style: const TextStyle(
-                          fontSize: 15, color: AppColors.ink),
-                    ),
-                  ],
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            if (canAccept || canReject)
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        _updateStatus(RequestStatus.rejected);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Job rejected — back to management.')),
-                        );
-                        context.pop();
-                      },
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                        foregroundColor: const Color(0xFF991B1B),
-                        side: const BorderSide(color: Color(0xFF991B1B)),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: const Text('Reject'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () => _updateStatus(RequestStatus.accepted),
-                      child: const Text('Accept'),
-                    ),
-                  ),
-                ],
-              ),
-            if (canStart)
-              ElevatedButton(
-                onPressed: () => _updateStatus(RequestStatus.inProgress),
-                child: const Text('Start job'),
-              ),
-            if (_job.status == RequestStatus.accepted ||
-                _job.status == RequestStatus.inProgress) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Checklist',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ..._checklist.map((item) {
-                      final checked = _checked.contains(item);
-                      return CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: checked,
-                        onChanged: (v) {
-                          setState(() {
-                            if (v == true) {
-                              _checked.add(item);
-                            } else {
-                              _checked.remove(item);
-                            }
-                          });
-                        },
-                        title: Text(
-                          item,
-                          style: const TextStyle(
-                              fontSize: 14, color: AppColors.ink),
-                        ),
-                        controlAffinity: ListTileControlAffinity.leading,
-                      );
-                    }),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Helper assigned',
-                        style: TextStyle(fontSize: 15, color: AppColors.ink),
-                      ),
-                    ),
-                    Switch(
-                      value: _helperAssigned,
-                      onChanged: (v) => setState(() => _helperAssigned = v),
-                      activeThumbColor: Colors.white,
-                      activeTrackColor: AppColors.navy900,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text('Photos',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted)),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: _photoSlot()),
-                  const SizedBox(width: 8),
-                  Expanded(child: _photoSlot()),
-                  const SizedBox(width: 8),
-                  Expanded(child: _addPhotoSlot()),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text('Comment',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _commentCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'Add a note about the work done',
-                ),
-              ),
-              const SizedBox(height: 20),
-            ],
-            if (canSolve)
-              ElevatedButton(
-                onPressed: () {
-                  _updateStatus(RequestStatus.solved);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Job marked as solved.')),
-                  );
-                  context.pop();
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF166534),
-                ),
-                child: const Text('Mark solved'),
-              ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _photoSlot() {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.ground,
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.line),
+          child: Container(
+            width: 90,
+            height: 90,
+            color: AppColors.ground,
+            child: _photo(url, BoxFit.cover),
+          ),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _addPhotoSlot() {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
+  List<Widget> _note(String label, String text) => [
+        const SizedBox(height: 8),
+        Text(label,
+            style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+        const SizedBox(height: 4),
+        Text(text,
+            style: const TextStyle(fontSize: 15, color: AppColors.ink)),
+      ];
+
+  Widget _box(List<Widget> children) => Container(
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.line, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
         ),
-        child: const Icon(Icons.add, color: AppColors.ink),
-      ),
-    );
-  }
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      );
+
+  Widget _row(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                value.isEmpty ? 'Not available' : value,
+                textAlign: TextAlign.end,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../models/fault_request_model.dart';
+import '../../providers/tech_jobs_provider.dart';
 import '../../theme/app_theme.dart';
-import '../../models/request_model.dart';
 import '../../widgets/status_chip.dart';
 
 class JobsScreen extends StatefulWidget {
@@ -14,21 +16,22 @@ class JobsScreen extends StatefulWidget {
 class _JobsScreenState extends State<JobsScreen> {
   String _filter = 'All'; // All | PLC | Non-PLC
 
-  List<ServiceRequest> get _activeJobs => demoRequests
-      .where((r) =>
-          r.status == RequestStatus.assigned ||
-          r.status == RequestStatus.accepted ||
-          r.status == RequestStatus.inProgress)
-      .where((r) {
-        if (_filter == 'PLC') return r.isPlc;
-        if (_filter == 'Non-PLC') return !r.isPlc;
-        return true;
-      })
-      .toList();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<TechJobsProvider>().loadJobs();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final jobs = _activeJobs;
+    final jobs = context.watch<TechJobsProvider>();
+    final list = jobs.active.where((j) {
+      if (_filter == 'PLC') return j.isPlc;
+      if (_filter == 'Non-PLC') return !j.isPlc;
+      return true;
+    }).toList();
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -53,36 +56,112 @@ class _JobsScreenState extends State<JobsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(
                 children: [
-                  _filterChip('All'),
-                  const SizedBox(width: 8),
-                  _filterChip('PLC'),
-                  const SizedBox(width: 8),
-                  _filterChip('Non-PLC'),
+                  for (final label in ['All', 'PLC', 'Non-PLC']) ...[
+                    _filterChip(label),
+                    const SizedBox(width: 8),
+                  ],
                 ],
               ),
             ),
             Expanded(
-              child: jobs.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'No active jobs',
-                        style: TextStyle(color: AppColors.muted),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: jobs.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) {
-                        final r = jobs[i];
-                        return _JobCard(
-                          request: r,
-                          onTap: () =>
-                              context.push('/tech/job/${r.id}'),
-                        );
-                      },
-                    ),
+              child: RefreshIndicator(
+                onRefresh: jobs.loadJobs,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  children: _content(jobs, list),
+                ),
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content(TechJobsProvider jobs, List<FaultRequest> list) {
+    if (jobs.active.isEmpty && (jobs.loading || !jobs.loaded)) {
+      return const [
+        SizedBox(height: 120),
+        Center(child: CircularProgressIndicator()),
+      ];
+    }
+    if (jobs.error != null) {
+      return [
+        const SizedBox(height: 120),
+        Text(jobs.error!, textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        ElevatedButton(onPressed: jobs.loadJobs, child: const Text('Retry')),
+      ];
+    }
+    if (list.isEmpty) {
+      return const [
+        SizedBox(height: 120),
+        Text(
+          'No active jobs',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted),
+        ),
+      ];
+    }
+    return [
+      for (final job in list) ...[
+        _card(job),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
+  Widget _card(FaultRequest job) {
+    const small = TextStyle(fontSize: 13, color: AppColors.muted);
+    final system = [
+      if (job.systemName.isNotEmpty) job.systemName,
+      job.isPlc ? 'PLC' : 'Non-PLC',
+    ].join(' · ');
+
+    return GestureDetector(
+      onTap: () => context.push('/tech/job/${job.key}'),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '#${job.id}  ${job.dateText}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                StatusChip.fromStatus(job.status),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              job.title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            if (job.siteName.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(job.siteName,
+                  style: const TextStyle(fontSize: 14, color: AppColors.ink)),
+            ],
+            const SizedBox(height: 4),
+            Text(system, style: small),
           ],
         ),
       ),
@@ -109,64 +188,6 @@ class _JobsScreenState extends State<JobsScreen> {
             fontWeight: FontWeight.w600,
             color: selected ? Colors.white : AppColors.ink,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _JobCard extends StatelessWidget {
-  final ServiceRequest request;
-  final VoidCallback onTap;
-
-  const _JobCard({required this.request, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final chip = StatusChip.fromStatus(request.status);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    request.id,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                chip,
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              request.title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${request.systemName} · ${request.isPlc ? 'PLC' : 'Non-PLC'}',
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-          ],
         ),
       ),
     );

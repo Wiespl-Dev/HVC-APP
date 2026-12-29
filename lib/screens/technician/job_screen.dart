@@ -82,47 +82,51 @@ class _JobScreenState extends State<JobScreen> {
 
   Future<void> _reload() => _load(refresh: true);
 
-  /// 1 = accept, 2 = reject.
-  Future<void> _answer(FaultRequest job, int acceptedStatus) async {
+  Future<bool> _confirm(String question, String yesLabel) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(question),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(yesLabel),
+          ),
+        ],
+      ),
+    );
+    return yes == true;
+  }
+
+  /// Sends one action, then loads the job again from the server.
+  Future<void> _send({
+    required String path,
+    required Map<String, Object> body,
+    required String success,
+    String? question,
+    String yesLabel = 'Yes',
+  }) async {
     if (_sending) return;
     setState(() => _sending = true); // blocks a second tap at once
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
 
-    if (acceptedStatus == 2) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: const Text('Reject this job?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Reject'),
-            ),
-          ],
-        ),
-      );
+    if (question != null) {
+      final yes = await _confirm(question, yesLabel);
       if (!mounted) return;
-      if (yes != true) {
+      if (!yes) {
         setState(() => _sending = false);
         return;
       }
     }
 
-    final error = await postJobAction(
-      auth,
-      'service/accepted-status/${job.id}/update',
-      {'accepted_status': acceptedStatus},
-    );
+    final error = await postJobAction(auth, path, body);
     if (!mounted) return;
-    messenger.showSnackBar(SnackBar(
-      content: Text(error ??
-          (acceptedStatus == 1 ? 'Job accepted.' : 'Job rejected.')),
-    ));
+    messenger.showSnackBar(SnackBar(content: Text(error ?? success)));
 
     // Always show what the server has now.
     await _reload();
@@ -190,25 +194,19 @@ class _JobScreenState extends State<JobScreen> {
     ];
   }
 
-  List<Widget> _buttons(FaultRequest job) {
-    if (job.status != RequestStatus.assigned) return const [];
-    final busy = _sending || _loading;
-
-    return [
-      const SizedBox(height: 16),
-      ElevatedButton(
-        onPressed: busy ? null : () => _answer(job, 1),
+  Widget _mainButton(String label, VoidCallback onPressed) => ElevatedButton(
+        onPressed: _sending || _loading ? null : onPressed,
         child: _sending
             ? const SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : const Text('Accept job'),
-      ),
-      const SizedBox(height: 10),
-      OutlinedButton(
-        onPressed: busy ? null : () => _answer(job, 2),
+            : Text(label),
+      );
+
+  Widget _redButton(String label, VoidCallback onPressed) => OutlinedButton(
+        onPressed: _sending || _loading ? null : onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
           foregroundColor: const Color(0xFF991B1B),
@@ -217,9 +215,73 @@ class _JobScreenState extends State<JobScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
         ),
-        child: const Text('Reject'),
-      ),
-    ];
+        child: Text(label),
+      );
+
+  List<Widget> _buttons(FaultRequest job) {
+    final accept = 'service/accepted-status/${job.id}/update';
+    final progress = 'service/progress-status/${job.id}/update';
+
+    final buttons = switch (job.status) {
+      RequestStatus.assigned => [
+          _mainButton(
+            'Accept job',
+            () => _send(
+              path: accept,
+              body: {'accepted_status': 1},
+              success: 'Job accepted.',
+            ),
+          ),
+          const SizedBox(height: 10),
+          _redButton(
+            'Reject',
+            () => _send(
+              path: accept,
+              body: {'accepted_status': 2},
+              success: 'Job rejected.',
+              question: 'Reject this job?',
+              yesLabel: 'Reject',
+            ),
+          ),
+        ],
+      RequestStatus.accepted => [
+          _mainButton(
+            'Start job',
+            () => _send(
+              path: progress,
+              body: {'progress_status': 2},
+              success: 'Job started.',
+            ),
+          ),
+        ],
+      RequestStatus.inProgress => [
+          // "Finish job" comes in Task 17.
+          _mainButton(
+            'Put on hold',
+            () => _send(
+              path: progress,
+              body: {'progress_status': 4},
+              success: 'Job put on hold.',
+              question: 'Put this job on hold?',
+              yesLabel: 'Put on hold',
+            ),
+          ),
+        ],
+      RequestStatus.onHold => [
+          _mainButton(
+            'Resume job',
+            () => _send(
+              path: progress,
+              body: {'progress_status': 2},
+              success: 'Job resumed.',
+            ),
+          ),
+        ],
+      _ => <Widget>[], // Solved and Rejected: no buttons
+    };
+
+    if (buttons.isEmpty) return const [];
+    return [const SizedBox(height: 16), ...buttons];
   }
 
   List<Widget> _details(FaultRequest job) {

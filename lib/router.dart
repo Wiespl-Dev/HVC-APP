@@ -22,7 +22,6 @@ import 'screens/hospital/user_activity_screen.dart';
 import 'screens/technician/jobs_screen.dart';
 import 'screens/technician/job_screen.dart';
 import 'screens/technician/history_screen.dart';
-import 'screens/technician/tech_alerts_screen.dart';
 import 'screens/technician/tech_account_screen.dart';
 
 // Management
@@ -228,8 +227,8 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/tech/alerts',
-          builder: (_, _) =>
-              const TechShell(index: 2, child: TechAlertsScreen()),
+          // Same page as the hospital: it uses the logged-in user's id.
+          builder: (_, _) => const TechShell(index: 2, child: AlertsScreen()),
         ),
         GoRoute(
           path: '/tech/account',

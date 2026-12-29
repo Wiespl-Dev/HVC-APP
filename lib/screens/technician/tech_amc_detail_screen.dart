@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../models/amc_service_model.dart';
 import '../../providers/tech_amc_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/amc_comments.dart';
 import 'tech_amc_screen.dart';
 
 class TechAmcDetailScreen extends StatefulWidget {
@@ -14,6 +16,8 @@ class TechAmcDetailScreen extends StatefulWidget {
 }
 
 class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
+  int _refresh = 0; // a new number loads the comments again
+
   @override
   void initState() {
     super.initState();
@@ -24,10 +28,15 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
     });
   }
 
+  Future<void> _reload() async {
+    await context.read<TechAmcProvider>().loadServices();
+    if (mounted) setState(() => _refresh++);
+  }
+
   @override
   Widget build(BuildContext context) {
     final amc = context.watch<TechAmcProvider>();
-    final s = amc.byId(widget.serviceId);
+    final service = amc.byId(widget.serviceId);
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -52,60 +61,70 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
-          onRefresh: amc.loadServices,
+          onRefresh: _reload,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
-            children: [
-              if (s == null) ...[
-                const SizedBox(height: 120),
-                if (amc.loading || !amc.loaded)
-                  const Center(child: CircularProgressIndicator())
-                else ...[
-                  Text(amc.error ?? 'Service not found',
-                      textAlign: TextAlign.center),
-                  if (amc.error != null)
-                    TextButton(
-                      onPressed: amc.loadServices,
-                      child: const Text('Retry'),
+            children: service == null
+                ? _missing(amc)
+                : [
+                    _details(service),
+                    // Comments only for a service from this technician's list.
+                    AmcComments(
+                      key: ValueKey('${service.id}-$_refresh'),
+                      serviceId: service.id,
                     ),
-                ],
-              ] else
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              s.systemName.isEmpty
-                                  ? 'System not available'
-                                  : s.systemName,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                          ),
-                          ?amcStatusChip(s.status),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _row('Hospital', s.siteName),
-                      _row('Service date', s.dateText),
-                    ],
-                  ),
-                ),
-            ],
+                  ],
           ),
         ),
+      ),
+    );
+  }
+
+  List<Widget> _missing(TechAmcProvider amc) {
+    if (amc.loading || !amc.loaded) {
+      return const [
+        SizedBox(height: 120),
+        Center(child: CircularProgressIndicator()),
+      ];
+    }
+    return [
+      const SizedBox(height: 120),
+      Text(amc.error ?? 'Service not found', textAlign: TextAlign.center),
+      if (amc.error != null)
+        TextButton(onPressed: _reload, child: const Text('Retry')),
+    ];
+  }
+
+  Widget _details(AmcServiceModel s) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.systemName.isEmpty ? 'System not available' : s.systemName,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              ?amcStatusChip(s.status),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _row('Hospital', s.siteName),
+          _row('Service date', s.dateText),
+        ],
       ),
     );
   }

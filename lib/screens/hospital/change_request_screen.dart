@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../../models/general_request_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/systems_provider.dart';
+import '../../services/change_request_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/status_chip.dart';
 
 class ChangeRequestScreen extends StatefulWidget {
   const ChangeRequestScreen({super.key});
@@ -14,113 +14,165 @@ class ChangeRequestScreen extends StatefulWidget {
 }
 
 class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
-  String? _systemId;
-  String _type = 'Set-point';
-  final _descCtrl = TextEditingController();
+  // Only these two types. Never add temperature or humidity here.
+  static const _rename = 'rename_system';
+  static const _mpin = 'system_mpin';
 
-  static const _types = ['Set-point', 'MPIN', 'User', 'Rename'];
+  final _nameCtrl = TextEditingController();
+  String? _systemId;
+  String _type = _rename;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final systems = context.read<SystemsProvider>();
+      if (systems.all.isEmpty) systems.loadSystems();
+    });
+  }
 
   @override
   void dispose() {
-    _descCtrl.dispose();
+    _nameCtrl.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    final sys = context.read<SystemsProvider>().byId(_systemId);
-    if (sys == null || _descCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a system and add a description.')),
-      );
-      return;
+  void _show(ScaffoldMessengerState messenger, String text) {
+    messenger.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _close() =>
+      context.canPop() ? context.pop() : context.go('/hospital/account');
+
+  Future<void> _submit() async {
+    if (_sending) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final system = context.read<SystemsProvider>().byId(_systemId);
+    final name = _nameCtrl.text.trim();
+
+    if (system == null) return _show(messenger, 'Please choose the system.');
+    if (_type == _rename && name.isEmpty) {
+      return _show(messenger, 'Please enter the new system name.');
     }
-    demoGeneralRequests.insert(
-      0,
-      GeneralRequest(
-        id: 'GEN-${2000 + demoGeneralRequests.length + 1}',
-        systemId: sys.id,
-        systemName: sys.name,
-        type: _type,
-        description: _descCtrl.text.trim(),
-        status: RequestStatus.pending,
-        createdAt: DateTime.now(),
-      ),
+
+    FocusScope.of(context).unfocus();
+    setState(() => _sending = true);
+    final result = await sendChangeRequest(
+      auth: context.read<AuthProvider>(),
+      systemId: system.id,
+      requestType: _type,
+      description: _type == _rename ? name : 'Request for mpin',
     );
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Change request sent to WIESPL.')),
-    );
-    context.pop();
+    if (!mounted) return;
+    setState(() => _sending = false);
+
+    _show(messenger, result.message);
+    if (result.sent) _close();
   }
 
   @override
   Widget build(BuildContext context) {
-    final systems = context.watch<SystemsProvider>().all;
+    final systems = context.watch<SystemsProvider>();
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
+    return PopScope(
+      canPop: !_sending,
+      child: Scaffold(
         backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.close, color: AppColors.ink),
-          onPressed: () => context.pop(),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.close, color: AppColors.ink),
+            onPressed: _sending ? null : _close,
+          ),
+          title: const Text(
+            'Raise a change request',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
         ),
-        title: const Text(
-          'Raise a change request',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
+        body: SafeArea(
+          top: false,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _systemField(systems),
+              const SizedBox(height: 14),
+              const Text('Change type',
+                  style: TextStyle(fontSize: 13, color: AppColors.muted)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  _chip('Rename system', _rename),
+                  _chip('Reset MPIN', _mpin),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_type == _rename)
+                TextField(
+                  controller: _nameCtrl,
+                  maxLength: 50,
+                  enabled: !_sending,
+                  decoration:
+                      const InputDecoration(labelText: 'New system name'),
+                )
+              else
+                const Text('WIESPL will reset the MPIN of this system.'),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: _sending ? null : _submit,
+                child: _sending
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Send request'),
+              ),
+            ],
           ),
         ),
       ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+    );
+  }
+
+  Widget _chip(String label, String type) => ChoiceChip(
+        label: Text(label),
+        selected: _type == type,
+        onSelected: _sending ? null : (_) => setState(() => _type = type),
+      );
+
+  Widget _systemField(SystemsProvider systems) {
+    if (systems.all.isEmpty) {
+      if (systems.error != null) {
+        return Column(
           children: [
-            DropdownButtonFormField<String>(
-              initialValue: _systemId,
-              decoration: const InputDecoration(labelText: 'System'),
-              items: systems
-                  .map((s) => DropdownMenuItem(
-                        value: s.id,
-                        child: Text(s.name),
-                      ))
-                  .toList(),
-              onChanged: (v) => setState(() => _systemId = v),
-            ),
-            const SizedBox(height: 14),
-            const Text('Change type',
-                style: TextStyle(fontSize: 13, color: AppColors.muted)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: _types
-                  .map((t) => ChoiceChip(
-                        label: Text(t),
-                        selected: _type == t,
-                        onSelected: (_) => setState(() => _type = t),
-                      ))
-                  .toList(),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _descCtrl,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Description',
-                hintText: 'What should change?',
-              ),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: _submit,
-              child: const Text('Send request'),
+            Text(systems.error!, textAlign: TextAlign.center),
+            TextButton(
+              onPressed: systems.loadSystems,
+              child: const Text('Retry'),
             ),
           ],
-        ),
-      ),
+        );
+      }
+      if (systems.loading || !systems.loaded) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return const Text('No systems found.');
+    }
+    return DropdownButtonFormField<String>(
+      initialValue: systems.byId(_systemId)?.id,
+      decoration: const InputDecoration(labelText: 'System'),
+      items: systems.all
+          .map((s) => DropdownMenuItem(value: s.id, child: Text(s.name)))
+          .toList(),
+      onChanged: _sending ? null : (v) => setState(() => _systemId = v),
     );
   }
 }

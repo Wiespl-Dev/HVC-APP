@@ -8,6 +8,7 @@ import '../../providers/tech_history_provider.dart';
 import '../../providers/tech_jobs_provider.dart';
 import '../../services/job_detail_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/job_checklist.dart';
 import '../../widgets/status_chip.dart';
 
 /// Read only. Accept, start and solve come later with POST.
@@ -193,6 +194,12 @@ class _JobScreenState extends State<JobScreen> {
           ),
         ]),
       ],
+      if (detail != null)
+        JobChecklist(
+          key: ObjectKey(detail), // loads again after a refresh
+          faultTypeId: detail.faultTypeId,
+          doneIds: detail.doneIds,
+        ),
     ];
   }
 

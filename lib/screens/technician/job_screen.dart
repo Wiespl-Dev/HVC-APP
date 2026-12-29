@@ -6,12 +6,12 @@ import '../../models/job_detail_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/tech_history_provider.dart';
 import '../../providers/tech_jobs_provider.dart';
+import '../../services/job_action_service.dart';
 import '../../services/job_detail_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/job_checklist.dart';
 import '../../widgets/status_chip.dart';
 
-/// Read only. Accept, start and solve come later with POST.
 class JobScreen extends StatefulWidget {
   final String jobId;
   const JobScreen({super.key, required this.jobId});
@@ -25,6 +25,7 @@ class _JobScreenState extends State<JobScreen> {
   JobDetail? _detail;
   String? _error;
   bool _loading = true;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -79,38 +80,95 @@ class _JobScreenState extends State<JobScreen> {
     });
   }
 
+  Future<void> _reload() => _load(refresh: true);
+
+  /// 1 = accept, 2 = reject.
+  Future<void> _answer(FaultRequest job, int acceptedStatus) async {
+    if (_sending) return;
+    setState(() => _sending = true); // blocks a second tap at once
+    final auth = context.read<AuthProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (acceptedStatus == 2) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Reject this job?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Reject'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (yes != true) {
+        setState(() => _sending = false);
+        return;
+      }
+    }
+
+    final error = await postJobAction(
+      auth,
+      'service/accepted-status/${job.id}/update',
+      {'accepted_status': acceptedStatus},
+    );
+    if (!mounted) return;
+    messenger.showSnackBar(SnackBar(
+      content: Text(error ??
+          (acceptedStatus == 1 ? 'Job accepted.' : 'Job rejected.')),
+    ));
+
+    // Always show what the server has now.
+    await _reload();
+    if (mounted) setState(() => _sending = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final job = _job;
 
-    return Scaffold(
-      backgroundColor: AppColors.ground,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.ink),
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/tech/jobs'),
-        ),
-        title: Text(
-          job == null ? 'Job' : '#${job.id}',
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
+    return PopScope(
+      canPop: !_sending,
+      child: Scaffold(
+        backgroundColor: AppColors.ground,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+            onPressed: _sending
+                ? null
+                : () => context.canPop()
+                    ? context.pop()
+                    : context.go('/tech/jobs'),
+          ),
+          title: Text(
+            job == null ? 'Job' : '#${job.id}',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
           ),
         ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: RefreshIndicator(
-          onRefresh: () => _load(refresh: true),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: job != null ? _details(job) : _missing(),
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
+            onRefresh: () async {
+              if (!_sending) await _reload();
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: job != null ? _details(job) : _missing(),
+            ),
           ),
         ),
       ),
@@ -128,7 +186,39 @@ class _JobScreenState extends State<JobScreen> {
       const SizedBox(height: 120),
       Text(_error ?? 'Job not found', textAlign: TextAlign.center),
       if (_error != null)
-        TextButton(onPressed: _load, child: const Text('Retry')),
+        TextButton(onPressed: _reload, child: const Text('Retry')),
+    ];
+  }
+
+  List<Widget> _buttons(FaultRequest job) {
+    if (job.status != RequestStatus.assigned) return const [];
+    final busy = _sending || _loading;
+
+    return [
+      const SizedBox(height: 16),
+      ElevatedButton(
+        onPressed: busy ? null : () => _answer(job, 1),
+        child: _sending
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Text('Accept job'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton(
+        onPressed: busy ? null : () => _answer(job, 2),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(52),
+          foregroundColor: const Color(0xFF991B1B),
+          side: const BorderSide(color: Color(0xFF991B1B)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: const Text('Reject'),
+      ),
     ];
   }
 
@@ -166,6 +256,7 @@ class _JobScreenState extends State<JobScreen> {
         if (detail != null && detail.technicianComment.isNotEmpty)
           ..._note('Technician comment', detail.technicianComment),
       ]),
+      ..._buttons(job),
       if (_loading) ...[
         const SizedBox(height: 24),
         const Center(child: CircularProgressIndicator()),
@@ -173,7 +264,10 @@ class _JobScreenState extends State<JobScreen> {
       if (_error != null) ...[
         const SizedBox(height: 16),
         Text(_error!, textAlign: TextAlign.center),
-        TextButton(onPressed: _load, child: const Text('Retry')),
+        TextButton(
+          onPressed: _sending ? null : _reload,
+          child: const Text('Retry'),
+        ),
       ],
       if (detail != null && detail.photos.isNotEmpty) ...[
         const SizedBox(height: 16),

@@ -23,6 +23,8 @@ import 'screens/technician/jobs_screen.dart';
 import 'screens/technician/job_screen.dart';
 import 'screens/technician/history_screen.dart';
 import 'screens/technician/tech_account_screen.dart';
+import 'screens/technician/tech_amc_screen.dart';
+import 'screens/technician/tech_amc_detail_screen.dart';
 
 // Management
 import 'screens/management/dashboard_screen.dart';
@@ -227,7 +229,6 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
         ),
         GoRoute(
           path: '/tech/alerts',
-          // Same page as the hospital: it uses the logged-in user's id.
           builder: (_, _) => const TechShell(index: 2, child: AlertsScreen()),
         ),
         GoRoute(
@@ -238,6 +239,15 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
         GoRoute(
           path: '/tech/job/:id',
           builder: (_, state) => JobScreen(jobId: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/tech/amc',
+          builder: (_, _) => const TechAmcScreen(),
+        ),
+        GoRoute(
+          path: '/tech/amc/:id',
+          builder: (_, state) =>
+              TechAmcDetailScreen(serviceId: state.pathParameters['id']!),
         ),
 
         // MANAGEMENT ROUTES

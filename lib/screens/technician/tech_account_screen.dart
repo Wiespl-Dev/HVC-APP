@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme/app_theme.dart';
@@ -34,6 +35,8 @@ class TechAccountScreen extends StatelessWidget {
           children: [
             ProfileCard(user: user),
             const SizedBox(height: 16),
+            _menuTile(Icons.verified_outlined, 'AMC services',
+                () => context.push('/tech/amc')),
             _menuTile(Icons.lock_outline, 'Change password', () {}),
             _menuTile(Icons.help_outline, 'FAQ', () {}),
             const SizedBox(height: 12),

@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../models/amc_service_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/tech_amc_provider.dart';
+import '../../services/job_action_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/amc_comments.dart';
 import 'tech_amc_screen.dart';
@@ -17,7 +19,10 @@ class TechAmcDetailScreen extends StatefulWidget {
 
 class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
   int _refresh = 0;
-  bool _sending = false;
+  bool _sendingStatus = false;
+  bool _sendingComment = false;
+
+  bool get _sending => _sendingStatus || _sendingComment;
 
   @override
   void initState() {
@@ -33,6 +38,39 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
     if (_sending) return;
     await context.read<TechAmcProvider>().loadServices();
     if (mounted) setState(() => _refresh++);
+  }
+
+  /// AMC numbers: 1 accept, 3 reject, 4 hold, 5 start or resume.
+  Future<void> _changeStatus(AmcServiceModel service, int status) async {
+    if (_sending) return;
+    setState(() => _sendingStatus = true); // blocks a second tap at once
+    final auth = context.read<AuthProvider>();
+    final amc = context.read<TechAmcProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final body = <String, Object>{'status': status};
+
+    if (status == 3) {
+      final reason = await showDialog<String>(
+        context: context,
+        builder: (_) => const _RejectDialog(),
+      );
+      if (!mounted) return;
+      if (reason == null) {
+        setState(() => _sendingStatus = false);
+        return;
+      }
+      body['reason'] = reason;
+    }
+
+    final error =
+        await postJobAction(auth, 'service/${service.id}/status', body);
+    if (!mounted) return;
+    messenger.showSnackBar(
+        SnackBar(content: Text(error ?? 'Service status updated.')));
+
+    // Always show what the server has now.
+    await amc.loadServices();
+    if (mounted) setState(() => _sendingStatus = false);
   }
 
   @override
@@ -76,12 +114,25 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
                   ? _missing(amc)
                   : [
                       _details(service),
-                      // Only for a service from this technician's list.
-                      AmcComments(
-                        key: ValueKey(service.id),
-                        serviceId: service.id,
-                        refresh: _refresh,
-                        onSending: (v) => setState(() => _sending = v),
+                      if (amc.error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(amc.error!, textAlign: TextAlign.center),
+                        TextButton(
+                          onPressed: _sending ? null : _reload,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                      ..._buttons(service, amc.loading),
+                      // No comment can be sent while the status is sending.
+                      AbsorbPointer(
+                        absorbing: _sendingStatus,
+                        child: AmcComments(
+                          key: ValueKey(service.id),
+                          serviceId: service.id,
+                          refresh: _refresh,
+                          onSending: (v) =>
+                              setState(() => _sendingComment = v),
+                        ),
                       ),
                     ],
             ),
@@ -104,6 +155,47 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
       if (amc.error != null)
         TextButton(onPressed: _reload, child: const Text('Retry')),
     ];
+  }
+
+  List<Widget> _buttons(AmcServiceModel s, bool loading) {
+    final busy = _sending || loading;
+
+    Widget main(String label, int status) => ElevatedButton(
+          onPressed: busy ? null : () => _changeStatus(s, status),
+          child: _sendingStatus
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(label),
+        );
+
+    final buttons = switch (s.status) {
+      0 => [
+          main('Accept', 1),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: busy ? null : () => _changeStatus(s, 3),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              foregroundColor: const Color(0xFF991B1B),
+              side: const BorderSide(color: Color(0xFF991B1B)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text('Reject'),
+          ),
+        ],
+      1 => [main('Start', 5)],
+      5 => [main('Put on hold', 4)],
+      4 => [main('Resume', 5)],
+      _ => <Widget>[], // Completed and Rejected: no buttons
+    };
+
+    if (buttons.isEmpty) return const [];
+    return [const SizedBox(height: 16), ...buttons];
   }
 
   Widget _details(AmcServiceModel s) {
@@ -161,4 +253,50 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
           ],
         ),
       );
+}
+
+class _RejectDialog extends StatefulWidget {
+  const _RejectDialog();
+
+  @override
+  State<_RejectDialog> createState() => _RejectDialogState();
+}
+
+class _RejectDialogState extends State<_RejectDialog> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final reason = _ctrl.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _error = 'Please write the reason');
+      return;
+    }
+    Navigator.pop(context, reason);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Reject this service?'),
+      content: TextField(
+        controller: _ctrl,
+        maxLines: 3,
+        decoration: InputDecoration(labelText: 'Reason', errorText: _error),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('Reject')),
+      ],
+    );
+  }
 }

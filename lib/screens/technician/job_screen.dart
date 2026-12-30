@@ -133,6 +133,15 @@ class _JobScreenState extends State<JobScreen> {
     if (mounted) setState(() => _sending = false);
   }
 
+  Future<void> _openFinish(FaultRequest job) async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    await context.push('/tech/job/${job.key}/finish');
+    if (!mounted) return;
+    await _reload();
+    if (mounted) setState(() => _sending = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final job = _job;
@@ -205,12 +214,13 @@ class _JobScreenState extends State<JobScreen> {
             : Text(label),
       );
 
-  Widget _redButton(String label, VoidCallback onPressed) => OutlinedButton(
+  Widget _outlineButton(String label, Color color, VoidCallback onPressed) =>
+      OutlinedButton(
         onPressed: _sending || _loading ? null : onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
-          foregroundColor: const Color(0xFF991B1B),
-          side: const BorderSide(color: Color(0xFF991B1B)),
+          foregroundColor: color,
+          side: BorderSide(color: color),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -233,8 +243,9 @@ class _JobScreenState extends State<JobScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          _redButton(
+          _outlineButton(
             'Reject',
+            const Color(0xFF991B1B),
             () => _send(
               path: accept,
               body: {'accepted_status': 2},
@@ -255,9 +266,11 @@ class _JobScreenState extends State<JobScreen> {
           ),
         ],
       RequestStatus.inProgress => [
-          // "Finish job" comes in Task 17.
-          _mainButton(
+          _mainButton('Finish job', () => _openFinish(job)),
+          const SizedBox(height: 10),
+          _outlineButton(
             'Put on hold',
+            AppColors.navy900,
             () => _send(
               path: progress,
               body: {'progress_status': 4},

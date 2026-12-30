@@ -22,6 +22,7 @@ import 'screens/hospital/change_request_screen.dart';
 // Technician
 import 'screens/technician/jobs_screen.dart';
 import 'screens/technician/job_screen.dart';
+import 'screens/technician/finish_job_screen.dart';
 import 'screens/technician/history_screen.dart';
 import 'screens/technician/tech_account_screen.dart';
 import 'screens/technician/tech_amc_screen.dart';
@@ -233,6 +234,11 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
           path: '/tech/account',
           builder: (_, _) =>
               const TechShell(index: 3, child: TechAccountScreen()),
+        ),
+        GoRoute(
+          path: '/tech/job/:id/finish',
+          builder: (_, state) =>
+              FinishJobScreen(jobId: state.pathParameters['id']!),
         ),
         GoRoute(
           path: '/tech/job/:id',

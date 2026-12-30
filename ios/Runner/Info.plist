@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Add photos to a finished job.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Add photos to a finished job.</string>
 </dict>
 </plist>

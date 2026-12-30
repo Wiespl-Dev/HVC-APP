@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import '../services/job_action_service.dart';
 import '../theme/app_theme.dart';
 
 class _Comment {
@@ -38,24 +39,45 @@ class _Comment {
   }
 }
 
-/// Read-only comments of one AMC service.
+/// Comments of one AMC service, with a box to add one.
 class AmcComments extends StatefulWidget {
   final String serviceId;
-  const AmcComments({super.key, required this.serviceId});
+  final int refresh; // a new number loads the comments again
+  final ValueChanged<bool> onSending;
+  const AmcComments({
+    super.key,
+    required this.serviceId,
+    required this.refresh,
+    required this.onSending,
+  });
 
   @override
   State<AmcComments> createState() => _AmcCommentsState();
 }
 
 class _AmcCommentsState extends State<AmcComments> {
+  final _ctrl = TextEditingController();
   List<_Comment> _comments = [];
   bool _loading = true;
+  bool _sending = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(AmcComments old) {
+    super.didUpdateWidget(old);
+    if (old.refresh != widget.refresh) _load();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -112,6 +134,39 @@ class _AmcCommentsState extends State<AmcComments> {
     });
   }
 
+  Future<void> _add() async {
+    if (_sending) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final comment = _ctrl.text.trim();
+    if (comment.length < 3) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Please write 3 or more letters.')));
+      return;
+    }
+
+    setState(() => _sending = true); // blocks a second tap at once
+    widget.onSending(true);
+    FocusScope.of(context).unfocus();
+
+    final error = await postJobAction(
+      context.read<AuthProvider>(),
+      'amc-service-comments/store',
+      {
+        'amc_service_id':
+            int.tryParse(widget.serviceId) ?? widget.serviceId,
+        'comment': comment,
+      },
+    );
+    if (!mounted) return;
+    if (error == null) _ctrl.clear(); // on failure the text stays
+    messenger.showSnackBar(SnackBar(content: Text(error ?? 'Comment added.')));
+
+    await _load(); // show what the server has now
+    if (!mounted) return;
+    setState(() => _sending = false);
+    widget.onSending(false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -133,6 +188,25 @@ class _AmcCommentsState extends State<AmcComments> {
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
             ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _ctrl,
+            enabled: !_sending,
+            minLines: 1,
+            maxLines: 4,
+            decoration: const InputDecoration(hintText: 'Write a comment'),
+          ),
+          const SizedBox(height: 10),
+          ElevatedButton(
+            onPressed: _sending ? null : _add,
+            child: _sending
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Send'),
           ),
           ..._content(),
         ],

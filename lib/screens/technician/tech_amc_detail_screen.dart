@@ -16,7 +16,8 @@ class TechAmcDetailScreen extends StatefulWidget {
 }
 
 class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
-  int _refresh = 0; // a new number loads the comments again
+  int _refresh = 0;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -29,6 +30,7 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
   }
 
   Future<void> _reload() async {
+    if (_sending) return;
     await context.read<TechAmcProvider>().loadServices();
     if (mounted) setState(() => _refresh++);
   }
@@ -38,43 +40,51 @@ class _TechAmcDetailScreenState extends State<TechAmcDetailScreen> {
     final amc = context.watch<TechAmcProvider>();
     final service = amc.byId(widget.serviceId);
 
-    return Scaffold(
-      backgroundColor: AppColors.ground,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.ink),
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/tech/amc'),
-        ),
-        title: const Text(
-          'AMC service',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
+    return PopScope(
+      canPop: !_sending,
+      child: Scaffold(
+        backgroundColor: AppColors.ground,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+            onPressed: _sending
+                ? null
+                : () => context.canPop()
+                    ? context.pop()
+                    : context.go('/tech/amc'),
+          ),
+          title: const Text(
+            'AMC service',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
           ),
         ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: RefreshIndicator(
-          onRefresh: _reload,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: service == null
-                ? _missing(amc)
-                : [
-                    _details(service),
-                    // Comments only for a service from this technician's list.
-                    AmcComments(
-                      key: ValueKey('${service.id}-$_refresh'),
-                      serviceId: service.id,
-                    ),
-                  ],
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
+            onRefresh: _reload,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: service == null
+                  ? _missing(amc)
+                  : [
+                      _details(service),
+                      // Only for a service from this technician's list.
+                      AmcComments(
+                        key: ValueKey(service.id),
+                        serviceId: service.id,
+                        refresh: _refresh,
+                        onSending: (v) => setState(() => _sending = v),
+                      ),
+                    ],
+            ),
           ),
         ),
       ),

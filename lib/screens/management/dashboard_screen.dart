@@ -50,8 +50,7 @@ class DashboardScreen extends StatelessWidget {
               children: [
                 Expanded(child: _statCard('PLC', plc, AppColors.navy900)),
                 const SizedBox(width: 10),
-                Expanded(
-                    child: _statCard('Non-PLC', nonPlc, AppColors.sky)),
+                Expanded(child: _statCard('Non-PLC', nonPlc, AppColors.sky)),
               ],
             ),
             const SizedBox(height: 12),
@@ -62,7 +61,8 @@ class DashboardScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _statCard('In progress', active, const Color(0xFF6B21A8)),
+                  child: _statCard(
+                      'In progress', active, const Color(0xFF6B21A8)),
                 ),
               ],
             ),
@@ -91,19 +91,6 @@ class DashboardScreen extends StatelessWidget {
             ElevatedButton(
               onPressed: () => context.go('/mgmt/requests'),
               child: const Text('Open requests list'),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: () => context.push('/mgmt/create-non-plc'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                side: const BorderSide(color: AppColors.navy900),
-                foregroundColor: AppColors.navy900,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text('Create a non-PLC request'),
             ),
           ],
         ),

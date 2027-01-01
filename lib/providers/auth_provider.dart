@@ -26,10 +26,11 @@ class AuthProvider extends ChangeNotifier {
         if (_token != null) 'Authorization': 'Bearer $_token',
       };
 
-  // The guide lists no management type: Admin and SubAdmin cannot log in.
+  // Admin and SubAdmin cannot log in.
   static String? _roleFor(Object? type) => switch (type) {
         'User' || 'SystemUser' => 'hospital',
         'Technician' => 'tech',
+        'Management' => 'mgmt',
         _ => null,
       };
 

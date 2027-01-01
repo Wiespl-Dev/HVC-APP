@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../models/fault_request_model.dart';
 import '../../providers/mgmt_service_requests_provider.dart';
@@ -161,44 +162,47 @@ class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
   Widget _card(FaultRequest r) {
     String text(String value) => value.isEmpty ? 'Not available' : value;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  text(r.title),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
+    return GestureDetector(
+      onTap: () => context.push('/mgmt/request/${r.key}'),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    text(r.title),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
                   ),
                 ),
-              ),
-              StatusChip.fromStatus(r.status),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text('${text(r.siteName)} · ${text(r.systemName)}',
-              style: const TextStyle(fontSize: 14, color: AppColors.ink)),
-          const SizedBox(height: 4),
-          Text(
-            [
-              r.technicianName.isEmpty ? 'Not assigned' : r.technicianName,
-              r.dateText,
-            ].where((t) => t.isNotEmpty).join(' · '),
-            style: const TextStyle(fontSize: 13, color: AppColors.muted),
-          ),
-        ],
+                StatusChip.fromStatus(r.status),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text('${text(r.siteName)} · ${text(r.systemName)}',
+                style: const TextStyle(fontSize: 14, color: AppColors.ink)),
+            const SizedBox(height: 4),
+            Text(
+              [
+                r.technicianName.isEmpty ? 'Not assigned' : r.technicianName,
+                r.dateText,
+              ].where((t) => t.isNotEmpty).join(' · '),
+              style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+          ],
+        ),
       ),
     );
   }

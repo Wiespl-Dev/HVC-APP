@@ -5,6 +5,7 @@ import '../../models/fault_request_model.dart';
 import '../../providers/mgmt_service_requests_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/status_chip.dart';
+import 'mgmt_general_tab.dart';
 
 class MgmtRequestsScreen extends StatefulWidget {
   const MgmtRequestsScreen({super.key});
@@ -16,6 +17,8 @@ class MgmtRequestsScreen extends StatefulWidget {
 class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
   static const _filters = ['All', 'Open', 'Active', 'Solved', 'Rejected'];
 
+  int _tab = 0; // 0 Service, 1 General
+  bool _generalOpened = false; // load General only when opened
   FaultSource _source = FaultSource.plc;
   String _filter = 'All';
   String _search = '';
@@ -51,11 +54,6 @@ class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<MgmtServiceRequestsProvider>();
-    final all = provider.list(_source);
-    final error = provider.error(_source);
-    final list = (all ?? []).where(_matches).toList();
-
     return Scaffold(
       backgroundColor: AppColors.ground,
       appBar: AppBar(
@@ -75,44 +73,81 @@ class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
         top: false,
         child: Column(
           children: [
-            _chips([
-              for (final source in FaultSource.values)
-                ChoiceChip(
-                  label: Text(source.label),
-                  selected: _source == source,
-                  onSelected: (_) {
-                    setState(() => _source = source);
-                    if (provider.list(source) == null) provider.load(source);
-                  },
-                ),
-            ]),
-            _chips([
-              for (final filter in _filters)
-                ChoiceChip(
-                  label: Text(filter),
-                  selected: _filter == filter,
-                  onSelected: (_) => setState(() => _filter = filter),
-                ),
-            ]),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: TextField(
-                onChanged: (v) => setState(() => _search = v),
-                decoration: const InputDecoration(
-                  hintText: 'Search hospital or system',
-                  prefixIcon: Icon(Icons.search),
-                ),
+              padding: const EdgeInsets.all(8),
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Service')),
+                  ButtonSegment(value: 1, label: Text('General')),
+                ],
+                selected: {_tab},
+                onSelectionChanged: (value) => setState(() {
+                  _tab = value.first;
+                  if (_tab == 1) _generalOpened = true;
+                }),
               ),
             ),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: _body(all, list, error),
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  _serviceTab(),
+                  _generalOpened
+                      ? const MgmtGeneralTab()
+                      : const SizedBox.shrink(),
+                ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _serviceTab() {
+    final provider = context.watch<MgmtServiceRequestsProvider>();
+    final all = provider.list(_source);
+    final error = provider.error(_source);
+    final list = (all ?? []).where(_matches).toList();
+
+    return Column(
+      children: [
+        _chips([
+          for (final source in FaultSource.values)
+            ChoiceChip(
+              label: Text(source.label),
+              selected: _source == source,
+              onSelected: (_) {
+                setState(() => _source = source);
+                if (provider.list(source) == null) provider.load(source);
+              },
+            ),
+        ]),
+        _chips([
+          for (final filter in _filters)
+            ChoiceChip(
+              label: Text(filter),
+              selected: _filter == filter,
+              onSelected: (_) => setState(() => _filter = filter),
+            ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: TextField(
+            onChanged: (v) => setState(() => _search = v),
+            decoration: const InputDecoration(
+              hintText: 'Search hospital or system',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: _body(all, list, error),
+          ),
+        ),
+      ],
     );
   }
 

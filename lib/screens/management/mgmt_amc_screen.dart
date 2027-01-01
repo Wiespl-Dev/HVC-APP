@@ -1,14 +1,30 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../../providers/systems_provider.dart';
+import '../../providers/mgmt_amc_provider.dart';
 import '../../theme/app_theme.dart';
+import 'mgmt_site_amc_screen.dart';
 
-class MgmtAmcScreen extends StatelessWidget {
+class MgmtAmcScreen extends StatefulWidget {
   const MgmtAmcScreen({super.key});
 
   @override
+  State<MgmtAmcScreen> createState() => _MgmtAmcScreenState();
+}
+
+class _MgmtAmcScreenState extends State<MgmtAmcScreen> {
+  String _search = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<MgmtAmcProvider>().loadHospitals();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final systems = context.watch<SystemsProvider>().all;
+    final provider = context.watch<MgmtAmcProvider>();
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -27,82 +43,81 @@ class MgmtAmcScreen extends StatelessWidget {
       ),
       body: SafeArea(
         top: false,
-        child: ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: systems.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, i) {
-            final s = systems[i];
-            final daysLeft = 45 + (i * 30);
-            return Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                onChanged: (v) => setState(() => _search = v),
+                decoration: const InputDecoration(
+                  hintText: 'Search hospital',
+                  prefixIcon: Icon(Icons.search),
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          s.name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: daysLeft > 30
-                              ? const Color(0xFFDCFCE7)
-                              : const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '$daysLeft days left',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: daysLeft > 30
-                                ? const Color(0xFF166534)
-                                : const Color(0xFFB45309),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'City Hospital · ${s.isPlc ? 'PLC' : 'Non-PLC'}',
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.muted),
-                  ),
-                  const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Icon(Icons.event_outlined,
-                          size: 18, color: AppColors.muted),
-                      SizedBox(width: 6),
-                      Text(
-                        'Next visit: 15 Jan 2027',
-                        style:
-                            TextStyle(fontSize: 13, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ],
+            ),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: provider.loadHospitals,
+                child: _body(provider),
               ),
-            );
-          },
+            ),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _message(List<Widget> children) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 100, 16, 16),
+        children: children,
+      );
+
+  Widget _body(MgmtAmcProvider provider) {
+    if (provider.error != null) {
+      return _message([
+        Text(provider.error!, textAlign: TextAlign.center),
+        TextButton(
+            onPressed: provider.loadHospitals, child: const Text('Retry')),
+      ]);
+    }
+    final all = provider.hospitals;
+    if (all == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final text = _search.trim().toLowerCase();
+    final list =
+        all.where((h) => h.name.toLowerCase().contains(text)).toList();
+    if (list.isEmpty) {
+      return _message(const [
+        Text('No hospitals found', textAlign: TextAlign.center),
+      ]);
+    }
+
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      itemCount: list.length,
+      itemBuilder: (_, i) {
+        final hospital = list[i];
+        return Card(
+          color: Colors.white,
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            title: Text(
+                hospital.name.isEmpty ? 'Not available' : hospital.name),
+            subtitle: Text(hospital.isPlc ? 'PLC' : 'Non-PLC'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MgmtSiteAmcScreen(hospital: hospital),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

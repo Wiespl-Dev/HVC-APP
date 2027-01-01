@@ -8,374 +8,192 @@ import '../models/fault_request_model.dart';
 import '../widgets/status_chip.dart';
 import 'auth_provider.dart';
 
-class ManagementTechnician {
-  final String id;
-  final String name;
-  final String mobile;
-  final bool active;
+// Email is private and not read.
+typedef Technician = ({String id, String name, String mobile, bool active});
 
-  const ManagementTechnician({
-    required this.id,
-    required this.name,
-    required this.mobile,
-    required this.active,
-  });
-
-  factory ManagementTechnician.fromJson(Map<String, dynamic> json) {
-    final status = int.tryParse('${json['status']}') ?? 0;
-
-    return ManagementTechnician(
-      id: '${json['id'] ?? ''}',
-      name: (json['name'] ?? '').toString().trim(),
-      mobile: (json['mobile'] ?? '').toString().trim(),
-      active: status == 1,
-    );
-  }
-}
-
-class _TeamApiError implements Exception {
+class _ApiError implements Exception {
   final String message;
-  const _TeamApiError(this.message);
+  const _ApiError(this.message);
 }
 
 class MgmtTeamProvider extends ChangeNotifier {
-  static const String _baseUrl =
-      'https://system.server.wiespl.com/api';
+  static const _baseUrl = 'https://system.server.wiespl.com/api';
 
   final AuthProvider _auth;
   String? _authKey;
 
-  List<ManagementTechnician>? _technicians;
+  // Technician list
+  List<Technician>? _team;
   String? _teamError;
-  bool _teamLoading = false;
-  Future<void>? _teamPending;
 
-  String? _selectedId;
+  // Jobs of the one opened technician
+  String? _techId;
   List<FaultRequest> _activeJobs = [];
   List<FaultRequest> _history = [];
-  String? _detailError;
-  bool _detailLoading = false;
-  Future<void>? _detailPending;
+  String? _jobsError;
+  bool _jobsLoaded = false;
+  int _generation = 0; // only the newest load is used
 
   MgmtTeamProvider(this._auth) {
     _authKey = _auth.authHeaders['Authorization'];
     _auth.addListener(_onAuthChanged);
   }
 
-  List<ManagementTechnician>? get technicians => _technicians;
+  List<Technician>? get team => _team;
   String? get teamError => _teamError;
-  bool get teamLoading => _teamLoading;
-
-  String? get selectedId => _selectedId;
+  String? get techId => _techId;
   List<FaultRequest> get activeJobs => _activeJobs;
   List<FaultRequest> get history => _history;
-  String? get detailError => _detailError;
-  bool get detailLoading => _detailLoading;
+  String? get jobsError => _jobsError;
+  bool get jobsLoaded => _jobsLoaded;
 
+  void _clearJobs() {
+    _generation++;
+    _techId = null;
+    _activeJobs = [];
+    _history = [];
+    _jobsError = null;
+    _jobsLoaded = false;
+  }
+
+  // Logout or a new login: forget everything.
   void _onAuthChanged() {
     final key = _auth.authHeaders['Authorization'];
     if (key == _authKey) return;
-
     _authKey = key;
-
-    _technicians = null;
+    _team = null;
     _teamError = null;
-    _teamLoading = false;
-    _teamPending = null;
-
-    _selectedId = null;
-    _activeJobs = [];
-    _history = [];
-    _detailError = null;
-    _detailLoading = false;
-    _detailPending = null;
-
+    _clearJobs();
     notifyListeners();
   }
 
-  Future<void> loadTechnicians({bool refresh = false}) {
-    if (!refresh && _technicians != null) {
-      return Future.value();
-    }
-
-    return _teamPending ??= _fetchTechnicians().whenComplete(() {
-      _teamPending = null;
-    });
-  }
-
-  Future<void> _fetchTechnicians() async {
-    if (_auth.user?['type'] != 'Management') return;
-
+  /// Returns the list called [listName] from one reply.
+  Future<List<Map<String, dynamic>>> _lists(
+      String path, List<String> listNames) async {
     final key = _authKey;
-
-    _teamLoading = true;
-    _teamError = null;
-    notifyListeners();
-
-    List<ManagementTechnician>? result;
-    String? error;
-
-    try {
-      final response = await http
-          .get(
-            Uri.parse('$_baseUrl/technician'),
-            headers: _auth.authHeaders,
-          )
-          .timeout(const Duration(seconds: 30));
-
-      if (key != _authKey) return;
-
-      if (response.statusCode == 401) {
-        await _auth.clearSession();
-        return;
-      }
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-
-      if (data['status'] == 401) {
-        await _auth.clearSession();
-        return;
-      }
-
-      if (response.statusCode == 200 && data['status'] == 200) {
-        result = (data['results'] as List)
-            .map(
-              (item) => ManagementTechnician.fromJson(
-                item as Map<String, dynamic>,
-              ),
-            )
-            .toList()
-          ..sort((a, b) {
-            if (a.active != b.active) {
-              return a.active ? -1 : 1;
-            }
-            return a.name.toLowerCase().compareTo(
-                  b.name.toLowerCase(),
-                );
-          });
-      } else if (response.body.contains('No data available')) {
-        result = [];
-      } else {
-        error = data['msg']?.toString() ??
-            'Could not load technicians.';
-      }
-    } on TimeoutException {
-      error = 'The server took too long. Please try again.';
-    } on http.ClientException {
-      error = 'No internet connection. Please try again.';
-    } catch (_) {
-      error = 'Something went wrong. Please try again.';
+    final res = await http
+        .get(Uri.parse('$_baseUrl/$path'), headers: _auth.authHeaders)
+        .timeout(const Duration(seconds: 60));
+    if (res.statusCode == 401) {
+      if (key == _authKey) await _auth.clearSession();
+      throw const _ApiError('Please sign in again.');
     }
-
-    if (key != _authKey) return;
-
-    if (result != null) {
-      _technicians = result;
-    }
-
-    _teamError = error;
-    _teamLoading = false;
-    notifyListeners();
-  }
-
-  Future<void> loadTechnicianDetails(
-    String technicianId, {
-    bool refresh = false,
-  }) {
-    if (!refresh &&
-        _selectedId == technicianId &&
-        (_detailLoading ||
-            (_detailError == null &&
-                _detailPending == null &&
-                (_activeJobs.isNotEmpty || _history.isNotEmpty)))) {
-      return _detailPending ?? Future.value();
-    }
-
-    // Clear old technician's data before loading another technician.
-    _selectedId = technicianId;
-    _activeJobs = [];
-    _history = [];
-    _detailError = null;
-    _detailLoading = true;
-
-    _detailPending = _fetchDetails(technicianId).whenComplete(() {
-      _detailPending = null;
-    });
-
-    notifyListeners();
-    return _detailPending!;
-  }
-
-  Future<List<FaultRequest>> _historyList(
-    String technicianId,
-    int isPlc,
-    String? key,
-  ) async {
-    final response = await http
-        .get(
-          Uri.parse(
-            '$_baseUrl/technician-history/$technicianId?is_plc=$isPlc',
-          ),
-          headers: _auth.authHeaders,
-        )
-        .timeout(const Duration(seconds: 30));
-
-    if (key != _authKey) return [];
-
-    if (response.statusCode == 401) {
-      await _auth.clearSession();
-      throw const _TeamApiError('Please sign in again.');
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (data['status'] == 401) {
-      await _auth.clearSession();
-      throw const _TeamApiError('Please sign in again.');
+      if (key == _authKey) await _auth.clearSession();
+      throw const _ApiError('Please sign in again.');
     }
-
-    if (response.body.contains('No data available')) {
-      return [];
+    if (res.body.contains('No data available')) {
+      return [for (final _ in listNames) <String, dynamic>{'items': []}];
     }
-
-    if (response.statusCode != 200 || data['status'] != 200) {
-      throw _TeamApiError(
-        data['msg']?.toString() ?? 'Could not load history.',
-      );
+    if (res.statusCode != 200 || data['status'] != 200) {
+      throw _ApiError(data['msg']?.toString() ?? 'Could not load data.');
     }
-
-    List<FaultRequest> read(
-      String field,
-      Map<String, Object> status,
-    ) {
-      final items = data[field] as List? ?? [];
-
-      return items.map((item) {
-        return FaultRequest.fromJson(
-          {
-            ...item as Map<String, dynamic>,
-            ...status,
-          },
-          isPlc: isPlc == 1,
-        );
-      }).toList();
-    }
-
     return [
-      ...read('completed', {'progress_status': 3}),
-      ...read(
-        'rejected',
-        {
-          'progress_status': 0,
-          'accepted_status': 2,
-        },
-      ),
+      for (final name in listNames) {'items': data[name] as List},
     ];
   }
 
-  Future<void> _fetchDetails(String technicianId) async {
-    final key = _authKey;
+  String _message(Object e) {
+    if (e is _ApiError) return e.message;
+    if (e is TimeoutException) {
+      return 'The server took too long. Please try again.';
+    }
+    if (e is http.ClientException) {
+      return 'No internet connection. Please try again.';
+    }
+    return 'Something went wrong. Please try again.';
+  }
 
-    List<FaultRequest>? active;
-    List<FaultRequest>? history;
-    String? error;
+  Future<void> loadTeam() async {
+    if (_auth.user?['type'] != 'Management') return;
+    final key = _authKey;
+    _teamError = null;
+    notifyListeners();
 
     try {
-      final responses = await Future.wait([
-        http
-            .get(
-              Uri.parse('$_baseUrl/fault-list/$technicianId'),
-              headers: _auth.authHeaders,
-            )
-            .timeout(const Duration(seconds: 30)),
-        _historyList(technicianId, 1, key),
-        _historyList(technicianId, 0, key),
-      ]);
-
-      if (key != _authKey || _selectedId != technicianId) {
-        return;
-      }
-
-      final response = responses[0] as http.Response;
-
-      if (response.statusCode == 401) {
-        await _auth.clearSession();
-        return;
-      }
-
-      final data =
-          jsonDecode(response.body) as Map<String, dynamic>;
-
-      if (data['status'] == 401) {
-        await _auth.clearSession();
-        return;
-      }
-
-      if (response.statusCode == 200 && data['status'] == 200) {
-        final oldest = DateTime(1970);
-
-        active = (data['results'] as List)
-            .map((item) {
-              final json = item as Map<String, dynamic>;
-
-              return FaultRequest.fromJson(
-                json,
-                isPlc: '${json['is_plc']}' == '1',
-              );
-            })
-            .where((job) {
-              return {
-                RequestStatus.assigned,
-                RequestStatus.accepted,
-                RequestStatus.inProgress,
-                RequestStatus.onHold,
-              }.contains(job.status);
-            })
-            .toList()
-          ..sort(
-            (a, b) => (b.createdAt ?? oldest).compareTo(
-              a.createdAt ?? oldest,
-            ),
-          );
-      } else if (response.body.contains('No data available')) {
-        active = [];
-      } else {
-        throw _TeamApiError(
-          data['msg']?.toString() ?? 'Could not load active jobs.',
+      final reply = await _lists('technician', ['results']);
+      if (key != _authKey) return;
+      _team = (reply[0]['items'] as List).map((e) {
+        final json = e as Map<String, dynamic>;
+        return (
+          id: '${json['id']}',
+          name: '${json['name'] ?? ''}'.trim(),
+          mobile: '${json['mobile'] ?? ''}'.trim(),
+          active: '${json['status']}' == '1',
         );
-      }
+      }).toList()
+        ..sort((a, b) {
+          // Active technicians first, then by name.
+          if (a.active != b.active) return a.active ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+    } catch (e) {
+      if (key != _authKey) return;
+      _teamError = _message(e);
+    }
+    notifyListeners();
+  }
+
+  Future<void> loadJobs(String id) async {
+    if (_auth.user?['type'] != 'Management') return;
+    if (id != _techId) _clearJobs(); // never show the last technician's jobs
+    final generation = ++_generation;
+    _techId = id;
+    _jobsError = null;
+    notifyListeners();
+
+    final safeId = Uri.encodeComponent(id);
+    try {
+      final replies = await Future.wait([
+        _lists('fault-list/$safeId', ['results']),
+        _lists('technician-history/$safeId?is_plc=1',
+            ['completed', 'rejected']),
+        _lists('technician-history/$safeId?is_plc=0',
+            ['completed', 'rejected']),
+      ]);
+      if (generation != _generation) return;
+
+      List<FaultRequest> read(
+        Map<String, dynamic> reply, {
+        bool? isPlc,
+        Map<String, Object> status = const {},
+      }) =>
+          (reply['items'] as List).map((e) {
+            final json = e as Map<String, dynamic>;
+            return FaultRequest.fromJson(
+              {...json, ...status},
+              isPlc: isPlc ?? '${json['is_plc']}' == '1',
+            );
+          }).toList();
 
       final oldest = DateTime(1970);
+      int newest(FaultRequest a, FaultRequest b) =>
+          (b.createdAt ?? oldest).compareTo(a.createdAt ?? oldest);
 
-      history = [
-        ...(responses[1] as List<FaultRequest>),
-        ...(responses[2] as List<FaultRequest>),
-      ]..sort(
-          (a, b) => (b.createdAt ?? oldest).compareTo(
-            a.createdAt ?? oldest,
-          ),
-        );
-    } on _TeamApiError catch (e) {
-      error = e.message;
-    } on TimeoutException {
-      error = 'The server took too long. Please try again.';
-    } on http.ClientException {
-      error = 'No internet connection. Please try again.';
-    } catch (_) {
-      error = 'Something went wrong. Please try again.';
+      _activeJobs = read(replies[0][0])
+          .where((j) =>
+              j.status == RequestStatus.assigned ||
+              j.status == RequestStatus.accepted ||
+              j.status == RequestStatus.inProgress ||
+              j.status == RequestStatus.onHold)
+          .toList()
+        ..sort(newest);
+
+      _history = [
+        for (final (index, plc) in [(1, true), (2, false)]) ...[
+          ...read(replies[index][0],
+              isPlc: plc, status: {'progress_status': 3}),
+          ...read(replies[index][1],
+              isPlc: plc,
+              status: {'progress_status': 0, 'accepted_status': 2}),
+        ],
+      ]..sort(newest);
+    } catch (e) {
+      if (generation != _generation) return;
+      _jobsError = _message(e);
     }
-
-    if (key != _authKey || _selectedId != technicianId) {
-      return;
-    }
-
-    if (active != null && history != null) {
-      _activeJobs = active;
-      _history = history;
-    }
-
-    _detailError = error;
-    _detailLoading = false;
+    _jobsLoaded = true;
     notifyListeners();
   }
 

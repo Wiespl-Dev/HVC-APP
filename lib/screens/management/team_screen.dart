@@ -1,27 +1,33 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../providers/mgmt_team_provider.dart';
 import '../../theme/app_theme.dart';
 
-class _Tech {
-  final String name;
-  final String role;
-  final int load;
-  final int solved;
-  final Color color;
-
-  const _Tech(this.name, this.role, this.load, this.solved, this.color);
-}
-
-class TeamScreen extends StatelessWidget {
+class TeamScreen extends StatefulWidget {
   const TeamScreen({super.key});
 
   @override
+  State<TeamScreen> createState() => _TeamScreenState();
+}
+
+class _TeamScreenState extends State<TeamScreen> {
+  @override
+  void initState() {
+    super.initState();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<MgmtTeamProvider>().loadTechnicians();
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    const team = <_Tech>[
-      _Tech('Ravi Kumar', 'Field engineer', 2, 14, AppColors.navy900),
-      _Tech('Suresh', 'Field engineer', 1, 11, Color(0xFF0F766E)),
-      _Tech('Anita Desai', 'Senior engineer', 0, 22, Color(0xFF6B21A8)),
-      _Tech('Manish Patel', 'Field engineer', 1, 9, Color(0xFFB45309)),
-    ];
+    final provider = context.watch<MgmtTeamProvider>();
+    final technicians = provider.technicians;
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -38,87 +44,144 @@ class TeamScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: SafeArea(
-        top: false,
-        child: ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: team.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, i) {
-            final t = team[i];
-            return Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: t.color,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      t.name.split(' ').map((e) => e[0]).join(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t.name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          t.role,
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '${t.load} active',
-                        style: monoStyle(
-                          size: 13,
-                          color: t.load > 0
-                              ? const Color(0xFFB45309)
-                              : const Color(0xFF166534),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${t.solved} solved',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
+      body: RefreshIndicator(
+        onRefresh: () => provider.loadTechnicians(refresh: true),
+        child: provider.teamLoading && technicians == null
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [
+                  SizedBox(height: 220),
+                  Center(child: CircularProgressIndicator()),
                 ],
-              ),
-            );
-          },
-        ),
+              )
+            : provider.teamError != null && technicians == null
+                ? _message([
+                    Text(
+                      provider.teamError!,
+                      textAlign: TextAlign.center,
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          provider.loadTechnicians(refresh: true),
+                      child: const Text('Retry'),
+                    ),
+                  ])
+                : technicians == null || technicians.isEmpty
+                    ? _message([
+                        const Text(
+                          'No technicians found',
+                          textAlign: TextAlign.center,
+                        ),
+                      ])
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(16),
+                        itemCount: technicians.length,
+                        itemBuilder: (context, index) {
+                          final tech = technicians[index];
+
+                          final name = tech.name.isEmpty
+                              ? 'Not available'
+                              : tech.name;
+
+                          final mobile = tech.mobile.isEmpty
+                              ? 'Not available'
+                              : tech.mobile;
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.line,
+                              ),
+                            ),
+                            child: ListTile(
+                              contentPadding:
+                                  const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              leading: CircleAvatar(
+                                backgroundColor: AppColors.navy900,
+                                child: Text(
+                                  tech.name.trim().isEmpty
+                                      ? '?'
+                                      : tech.name.trim()[0].toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  mobile,
+                                  style: const TextStyle(
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tech.active
+                                          ? const Color(0xFFDCFCE7)
+                                          : const Color(0xFFFEE2E2),
+                                      borderRadius:
+                                          BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      tech.active ? 'Active' : 'Inactive',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: tech.active
+                                            ? const Color(0xFF166534)
+                                            : const Color(0xFF991B1B),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    Icons.chevron_right,
+                                    color: AppColors.muted,
+                                  ),
+                                ],
+                              ),
+                              onTap: tech.id.isEmpty
+                                  ? null
+                                  : () => context.push(
+                                        '/mgmt/team/${tech.id}',
+                                      ),
+                            ),
+                          );
+                        },
+                      ),
       ),
+    );
+  }
+
+  Widget _message(List<Widget> children) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 100, 20, 20),
+      children: children,
     );
   }
 }

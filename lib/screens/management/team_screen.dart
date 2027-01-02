@@ -1,27 +1,29 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../providers/mgmt_team_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/status_chip.dart';
 
-class _Tech {
-  final String name;
-  final String role;
-  final int load;
-  final int solved;
-  final Color color;
-
-  const _Tech(this.name, this.role, this.load, this.solved, this.color);
-}
-
-class TeamScreen extends StatelessWidget {
+class TeamScreen extends StatefulWidget {
   const TeamScreen({super.key});
 
   @override
+  State<TeamScreen> createState() => _TeamScreenState();
+}
+
+class _TeamScreenState extends State<TeamScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<MgmtTeamProvider>().loadTeam();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    const team = <_Tech>[
-      _Tech('Ravi Kumar', 'Field engineer', 2, 14, AppColors.navy900),
-      _Tech('Suresh', 'Field engineer', 1, 11, Color(0xFF0F766E)),
-      _Tech('Anita Desai', 'Senior engineer', 0, 22, Color(0xFF6B21A8)),
-      _Tech('Manish Patel', 'Field engineer', 1, 9, Color(0xFFB45309)),
-    ];
+    final provider = context.watch<MgmtTeamProvider>();
 
     return Scaffold(
       backgroundColor: AppColors.ground,
@@ -40,84 +42,73 @@ class TeamScreen extends StatelessWidget {
       ),
       body: SafeArea(
         top: false,
-        child: ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: team.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, i) {
-            final t = team[i];
-            return Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: t.color,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      t.name.split(' ').map((e) => e[0]).join(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t.name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          t.role,
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '${t.load} active',
-                        style: monoStyle(
-                          size: 13,
-                          color: t.load > 0
-                              ? const Color(0xFFB45309)
-                              : const Color(0xFF166534),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${t.solved} solved',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
+        child: RefreshIndicator(
+          onRefresh: provider.loadTeam,
+          child: _body(provider),
         ),
+      ),
+    );
+  }
+
+  Widget _message(List<Widget> children) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 120, 16, 16),
+        children: children,
+      );
+
+  Widget _body(MgmtTeamProvider provider) {
+    final team = provider.team;
+
+    if (provider.teamError != null) {
+      return _message([
+        Text(provider.teamError!, textAlign: TextAlign.center),
+        TextButton(
+            onPressed: provider.loadTeam, child: const Text('Retry')),
+      ]);
+    }
+    if (team == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (team.isEmpty) {
+      return _message(const [
+        Text('No technicians found', textAlign: TextAlign.center),
+      ]);
+    }
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      itemCount: team.length,
+      itemBuilder: (_, i) => _card(team[i]),
+    );
+  }
+
+  Widget _card(Technician t) {
+    final name = t.name.isEmpty ? 'Not available' : t.name;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: ListTile(
+        onTap: () => context.push('/mgmt/team/${t.id}', extra: name),
+        title: Text(
+          name,
+          style: const TextStyle(
+              fontWeight: FontWeight.w700, color: AppColors.ink),
+        ),
+        subtitle: Text(t.mobile.isEmpty ? 'Not available' : t.mobile),
+        trailing: t.active
+            ? const StatusChip(
+                label: 'Active',
+                color: Color(0xFF166534),
+                bg: Color(0xFFDCFCE7))
+            : const StatusChip(
+                label: 'Inactive',
+                color: Color(0xFF475569),
+                bg: Color(0xFFE2E8F0)),
       ),
     );
   }

@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../models/fault_request_model.dart';
+import '../../providers/mgmt_service_requests_provider.dart';
 import '../../theme/app_theme.dart';
-import '../../models/request_model.dart';
-import '../../models/general_request_model.dart';
-import '../../providers/requests_provider.dart';
 import '../../widgets/status_chip.dart';
+import 'mgmt_general_tab.dart';
 
 class MgmtRequestsScreen extends StatefulWidget {
   const MgmtRequestsScreen({super.key});
@@ -15,35 +15,45 @@ class MgmtRequestsScreen extends StatefulWidget {
 }
 
 class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
+  static const _filters = ['All', 'Open', 'Active', 'Solved', 'Rejected'];
+
+  int _tab = 0; // 0 Service, 1 General
+  bool _generalOpened = false; // load General only when opened
+  FaultSource _source = FaultSource.plc;
   String _filter = 'All';
+  String _search = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
+  }
+
+  Future<void> _load() =>
+      context.read<MgmtServiceRequestsProvider>().load(_source);
+
+  bool _matches(FaultRequest r) {
+    final statusOk = switch (_filter) {
+      'Open' => r.status == RequestStatus.open,
+      'Active' => r.status == RequestStatus.assigned ||
+          r.status == RequestStatus.accepted ||
+          r.status == RequestStatus.inProgress ||
+          r.status == RequestStatus.onHold,
+      'Solved' => r.status == RequestStatus.solved,
+      'Rejected' => r.status == RequestStatus.rejected,
+      _ => true,
+    };
+    final text = _search.trim().toLowerCase();
+    return statusOk &&
+        (text.isEmpty ||
+            r.siteName.toLowerCase().contains(text) ||
+            r.systemName.toLowerCase().contains(text));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final rp = context.watch<RequestsProvider>();
-    final services = rp.services;
-    final generals = rp.generals;
-
-    final filteredServices = services.where((r) {
-      switch (_filter) {
-        case 'Open':
-          return r.status == RequestStatus.open;
-        case 'Active':
-          return r.status == RequestStatus.assigned ||
-              r.status == RequestStatus.accepted ||
-              r.status == RequestStatus.inProgress;
-        case 'Solved':
-          return r.status == RequestStatus.solved;
-        default:
-          return true;
-      }
-    }).toList();
-
-    final filteredGenerals = _filter == 'All' || _filter == 'Open'
-        ? generals
-        : <GeneralRequest>[];
-
-    final list = <Object>[...filteredServices, ...filteredGenerals];
-
     return Scaffold(
       backgroundColor: AppColors.ground,
       appBar: AppBar(
@@ -64,48 +74,29 @@ class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Row(
-                children: [
-                  _chip('All'),
-                  const SizedBox(width: 8),
-                  _chip('Open'),
-                  const SizedBox(width: 8),
-                  _chip('Active'),
-                  const SizedBox(width: 8),
-                  _chip('Solved'),
+              padding: const EdgeInsets.all(8),
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Service')),
+                  ButtonSegment(value: 1, label: Text('General')),
                 ],
+                selected: {_tab},
+                onSelectionChanged: (value) => setState(() {
+                  _tab = value.first;
+                  if (_tab == 1) _generalOpened = true;
+                }),
               ),
             ),
             Expanded(
-              child: list.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'No requests in this filter',
-                        style: TextStyle(color: AppColors.muted),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) {
-                        final item = list[i];
-                        if (item is ServiceRequest) {
-                          return _RequestCard(
-                            request: item,
-                            onTap: () =>
-                                context.push('/mgmt/request/${item.id}'),
-                          );
-                        }
-                        final g = item as GeneralRequest;
-                        return _GeneralCard(
-                          request: g,
-                          onTap: () => context
-                              .push('/mgmt/general-request/${g.id}'),
-                        );
-                      },
-                    ),
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  _serviceTab(),
+                  _generalOpened
+                      ? const MgmtGeneralTab()
+                      : const SizedBox.shrink(),
+                ],
+              ),
             ),
           ],
         ),
@@ -113,45 +104,103 @@ class _MgmtRequestsScreenState extends State<MgmtRequestsScreen> {
     );
   }
 
-  Widget _chip(String label) {
-    final selected = _filter == label;
-    return GestureDetector(
-      onTap: () => setState(() => _filter = label),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.navy900 : Colors.white,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? AppColors.navy900 : AppColors.line,
+  Widget _serviceTab() {
+    final provider = context.watch<MgmtServiceRequestsProvider>();
+    final all = provider.list(_source);
+    final error = provider.error(_source);
+    final list = (all ?? []).where(_matches).toList();
+
+    return Column(
+      children: [
+        _chips([
+          for (final source in FaultSource.values)
+            ChoiceChip(
+              label: Text(source.label),
+              selected: _source == source,
+              onSelected: (_) {
+                setState(() => _source = source);
+                if (provider.list(source) == null) provider.load(source);
+              },
+            ),
+        ]),
+        _chips([
+          for (final filter in _filters)
+            ChoiceChip(
+              label: Text(filter),
+              selected: _filter == filter,
+              onSelected: (_) => setState(() => _filter = filter),
+            ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: TextField(
+            onChanged: (v) => setState(() => _search = v),
+            decoration: const InputDecoration(
+              hintText: 'Search hospital or system',
+              prefixIcon: Icon(Icons.search),
+            ),
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : AppColors.ink,
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: _body(all, list, error),
           ),
         ),
-      ),
+      ],
     );
   }
-}
 
-class _RequestCard extends StatelessWidget {
-  final ServiceRequest request;
-  final VoidCallback onTap;
+  Widget _chips(List<Widget> chips) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            for (final chip in chips) ...[chip, const SizedBox(width: 8)],
+          ],
+        ),
+      );
 
-  const _RequestCard({required this.request, required this.onTap});
+  Widget _message(List<Widget> children) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 80, 16, 16),
+        children: children,
+      );
 
-  @override
-  Widget build(BuildContext context) {
-    final chip = StatusChip.fromStatus(request.status);
+  Widget _body(
+    List<FaultRequest>? all,
+    List<FaultRequest> list,
+    String? error,
+  ) {
+    if (error != null) {
+      return _message([
+        Text(error, textAlign: TextAlign.center),
+        TextButton(onPressed: _load, child: const Text('Retry')),
+      ]);
+    }
+    if (all == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (list.isEmpty) {
+      return _message(const [
+        Text('No requests found', textAlign: TextAlign.center),
+      ]);
+    }
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      itemCount: list.length,
+      itemBuilder: (_, i) => _card(list[i]),
+    );
+  }
+
+  Widget _card(FaultRequest r) {
+    String text(String value) => value.isEmpty ? 'Not available' : value;
 
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => context.push('/mgmt/request/${r.key}'),
       child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -165,102 +214,27 @@ class _RequestCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    request.id,
+                    text(r.title),
                     style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
                     ),
                   ),
                 ),
-                chip,
+                StatusChip.fromStatus(r.status),
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              request.title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
+            Text('${text(r.siteName)} · ${text(r.systemName)}',
+                style: const TextStyle(fontSize: 14, color: AppColors.ink)),
             const SizedBox(height: 4),
             Text(
-              '${request.systemName} · ${request.isPlc ? 'PLC' : 'Non-PLC'}',
+              [
+                r.technicianName.isEmpty ? 'Not assigned' : r.technicianName,
+                r.dateText,
+              ].where((t) => t.isNotEmpty).join(' · '),
               style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-            if (request.description.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                request.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, color: AppColors.ink),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GeneralCard extends StatelessWidget {
-  final GeneralRequest request;
-  final VoidCallback onTap;
-
-  const _GeneralCard({required this.request, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    request.id,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                StatusChip.fromStatus(request.status),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${request.type} request',
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              request.systemName,
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              request.description,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: AppColors.ink),
             ),
           ],
         ),

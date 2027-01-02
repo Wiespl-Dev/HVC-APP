@@ -28,13 +28,10 @@ class MoreScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _menuTile(
-              Icons.add_circle_outline,
-              'Create non-PLC request',
-              () => context.push('/mgmt/create-non-plc'),
-            ),
-            _menuTile(Icons.notifications_none, 'Alerts', () {}),
-            _menuTile(Icons.person_outline, 'Account', () {}),
+            _menuTile(Icons.notifications_none, 'Alerts',
+                () => context.push('/mgmt/alerts')),
+            _menuTile(Icons.person_outline, 'Account',
+                () => context.push('/mgmt/account')),
             _menuTile(Icons.help_outline, 'FAQ', () {}),
             const SizedBox(height: 12),
             const LogoutButton(),

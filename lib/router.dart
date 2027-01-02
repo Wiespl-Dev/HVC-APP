@@ -33,8 +33,10 @@ import 'screens/management/dashboard_screen.dart';
 import 'screens/management/mgmt_requests_screen.dart';
 import 'screens/management/mgmt_request_detail_screen.dart';
 import 'screens/management/team_screen.dart';
+import 'screens/management/mgmt_technician_screen.dart';
 import 'screens/management/mgmt_amc_screen.dart';
 import 'screens/management/more_screen.dart';
+import 'screens/management/mgmt_account_screen.dart';
 import 'screens/management/create_non_plc_screen.dart';
 
 class _Placeholder extends StatelessWidget {
@@ -126,7 +128,12 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
         if (path == '/' || path == '/forgot-password') return null;
         if (!auth.isSignedIn) return path == '/sign-in' ? null : '/sign-in';
 
-        final home = auth.role == 'tech' ? '/tech/jobs' : '/hospital/systems';
+        final home = switch (auth.role) {
+          'tech' => '/tech/jobs',
+          'mgmt' => '/mgmt/dashboard',
+          _ => '/hospital/systems',
+        };
+        // Each role can open only its own pages.
         return path.startsWith('/${auth.role}/') ? null : home;
       },
       routes: [
@@ -270,12 +277,27 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
           builder: (_, _) => const MgmtShell(index: 2, child: TeamScreen()),
         ),
         GoRoute(
+          path: '/mgmt/team/:id',
+          builder: (_, state) => MgmtTechnicianScreen(
+            technicianId: state.pathParameters['id']!,
+            name: state.extra as String? ?? 'Technician',
+          ),
+        ),
+        GoRoute(
           path: '/mgmt/amc',
           builder: (_, _) => const MgmtShell(index: 3, child: MgmtAmcScreen()),
         ),
         GoRoute(
           path: '/mgmt/more',
           builder: (_, _) => const MgmtShell(index: 4, child: MoreScreen()),
+        ),
+        GoRoute(
+          path: '/mgmt/alerts',
+          builder: (_, _) => const AlertsScreen(),
+        ),
+        GoRoute(
+          path: '/mgmt/account',
+          builder: (_, _) => const MgmtAccountScreen(),
         ),
         GoRoute(
           path: '/mgmt/request/:id',

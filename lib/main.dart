@@ -14,6 +14,11 @@ import 'providers/user_activity_provider.dart';
 import 'providers/tech_jobs_provider.dart';
 import 'providers/tech_history_provider.dart';
 import 'providers/tech_amc_provider.dart';
+import 'providers/mgmt_dashboard_provider.dart';
+import 'providers/mgmt_service_requests_provider.dart';
+import 'providers/mgmt_general_provider.dart';
+import 'providers/mgmt_team_provider.dart';
+import 'providers/mgmt_amc_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,6 +46,12 @@ class WiesplApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => TechJobsProvider(auth)),
         ChangeNotifierProvider(create: (_) => TechHistoryProvider(auth)),
         ChangeNotifierProvider(create: (_) => TechAmcProvider(auth)),
+        ChangeNotifierProvider(create: (_) => MgmtDashboardProvider(auth)),
+        ChangeNotifierProvider(
+            create: (_) => MgmtServiceRequestsProvider(auth)),
+        ChangeNotifierProvider(create: (_) => MgmtGeneralProvider(auth)),
+        ChangeNotifierProvider(create: (_) => MgmtTeamProvider(auth)),
+        ChangeNotifierProvider(create: (_) => MgmtAmcProvider(auth)),
         ChangeNotifierProvider(create: (_) => RequestsProvider()),
       ],
       child: MaterialApp.router(

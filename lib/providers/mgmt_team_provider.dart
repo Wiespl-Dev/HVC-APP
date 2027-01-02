@@ -140,6 +140,8 @@ class MgmtTeamProvider extends ChangeNotifier {
     if (id != _techId) _clearJobs(); // never show the last technician's jobs
     final generation = ++_generation;
     _techId = id;
+    // After an error, show loading again and not an empty list.
+    if (_jobsError != null) _jobsLoaded = false;
     _jobsError = null;
     notifyListeners();
 
